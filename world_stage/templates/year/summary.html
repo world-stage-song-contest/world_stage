@@ -20,14 +20,21 @@
 {% if qualifier_reveal %}
 <div class="qualifier-reveal">
     <p><strong>These {{ qualifier_reveal|length }} countries qualified (in the order of reveal):</strong></p>
+    {% for group in qualifier_reveal|groupby('cls') %}
     <div class="country-list">
-        {% for q in qualifier_reveal %}
-        <div class="country-item {{ q.cls }}"{% if q.special %} title="Special qualifier"{% endif %}>
+        {% for q in group.list %}
+        {% if special %}
+        {% set song_url = url_for('country.special_details', code=q.cc.lower(), special_short_name=special, entry_number=q.entry_number) %}
+        {% else %}
+        {% set song_url = url_for('country.details', code=q.cc.lower(), year=year, entry_number=q.entry_number) %}
+        {% endif %}
+        <a href="{{ song_url }}" class="country-item {{ q.cls }}"{% if q.special %} title="Special qualifier"{% endif %}>
             <div class="flag-container">{{ flag(q.cc, 52, q.name, variant=q.variant) }}</div>
             <div class="country-name">{{ q.name }}</div>
-        </div>
+        </a>
         {% endfor %}
     </div>
+    {% endfor %}
 </div>
 {% endif %}
 <div>

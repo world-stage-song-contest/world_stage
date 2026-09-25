@@ -40,12 +40,72 @@
     width: fit-content;
 }
 
+.year-column-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1em;
+}
+
+.years-table.hide-runner-up .runner-up-col,
+.years-table.hide-gap .gap-col,
+.years-table.hide-third .third-col {
+    display: none;
+}
+
+.years-table .podium-start {
+    border-left-width: 2px;
+}
+
 .years-table tbody tr {
     height: 45px;
+    transition: background-color 120ms ease;
+}
+
+.years-table tbody tr:nth-child(even) {
+    background-color: color-mix(in srgb, var(--foreground1) 4%, var(--background1));
+}
+
+.years-table tbody tr:hover {
+    background-color: color-mix(in srgb, var(--foreground1) 9%, var(--background1));
+}
+
+.years-table .podium-titles {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    min-width: 150px;
+    max-width: 250px;
+    padding-inline: 0.15em;
+    font-style: italic;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+}
+
+.years-table .podium-title {
+    display: block;
+}
+
+.years-table .country .flag {
+    flex-shrink: 0;
+}
+
+.years-table .song-artist {
+    max-width: 250px;
+    font-style: normal;
+    text-wrap: balance;
 }
 
 .years-table .ongoing-shows {
     text-align: center;
+}
+
+@media (max-width: 600px), (max-height: 600px) and (pointer: coarse) {
+    .years-table .artist,
+    .years-table .percent {
+        display: none;
+    }
 }
 
 /* These reuse the theme-aware audit backgrounds: both remain subtle enough

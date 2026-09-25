@@ -81,7 +81,7 @@ from .songs import (
     get_user_submission_history,
     get_votes_for_song,
     get_votes_for_songs,
-    get_year_index_winners,
+    get_year_index_podiums,
     get_year_overview_songs,
 )
 from .timefmt import (
@@ -173,7 +173,7 @@ __all__ = (
     "get_vote_count_for_show",
     "get_votes_for_song",
     "get_votes_for_songs",
-    "get_year_index_winners",
+    "get_year_index_podiums",
     "get_year_countries",
     "get_year_placements",
     "get_year_shows",

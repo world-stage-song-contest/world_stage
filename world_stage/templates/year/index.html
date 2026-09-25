@@ -7,8 +7,51 @@
     <link rel="stylesheet" href="{{ static('css/year.css') }}">
     <link rel="stylesheet" href="{{ static('css/song-table.css') }}">
     <script src="{{ static('js/sort-table.js') }}"></script>
+    <script src="{{ static('js/year-index.js') }}"></script>
 {% endblock %}
 {% block content %}
+
+{% macro podium_song(song) %}
+    {% if song %}
+        {% if song.year.special_short_name %}
+            {% set song_url = url_for('country.special_details', code=song.country.cc.lower(), special_short_name=song.year.special_short_name, entry_number=song.entry_number) %}
+        {% else %}
+            {% set song_url = url_for('country.details', code=song.country.cc.lower(), year=song.year.id, entry_number=song.entry_number) %}
+        {% endif %}
+        <a class="country" href="{{ song_url }}">
+            {{ flag(song.country.cc, 42, song.country.name, variant=song.country.flag_variant) }}
+            <span class="podium-titles">
+                <span class="podium-title" lang="{{ song.title_lang.str('Latn', song.country.cc) }}">{{ song.title }}</span>
+                {% if song.native_title %}
+                <bdi class="podium-title" lang="{{ song.native_lang.str(None, song.country.cc) }}">{{ song.native_title }}</bdi>
+                {% endif %}
+            </span>
+        </a>
+    {% endif %}
+{% endmacro %}
+
+{% macro podium_cells(item) %}
+    <td class="runner-up-col podium-start">{{ podium_song(item.runner_up) }}</td>
+    {% if item.runner_up %}
+    <td class="points runner-up-col">{{ item.runner_up.vote_data.sum }}</td>
+    <td class="percent runner-up-col">{{ item.runner_up.vote_data.pct() }}</td>
+    {% else %}
+    <td class="runner-up-col"></td><td class="percent runner-up-col"></td>
+    {% endif %}
+    {% if item.winner and item.runner_up %}
+    <td class="points gap-col runner-up-col">{{ item.winner.vote_data.sum - item.runner_up.vote_data.sum }}</td>
+    <td class="percent gap-col runner-up-col">{{ '%.2f'|format(item.winner.vote_data.pct_value - item.runner_up.vote_data.pct_value) }}%</td>
+    {% else %}
+    <td class="gap-col runner-up-col"></td><td class="percent gap-col runner-up-col"></td>
+    {% endif %}
+    <td class="third-col podium-start">{{ podium_song(item.third) }}</td>
+    {% if item.third %}
+    <td class="points third-col">{{ item.third.vote_data.sum }}</td>
+    <td class="percent third-col">{{ item.third.vote_data.pct() }}</td>
+    {% else %}
+    <td class="third-col"></td><td class="percent third-col"></td>
+    {% endif %}
+{% endmacro %}
 
 <h2>Upcoming years</h2>
 <div class="year-container">
@@ -23,27 +66,44 @@
 
 <h2>Years</h2>
 
-<div class="detail-column-controls">
-    <label>
-        <input type="checkbox" checked
-               onchange="document.querySelectorAll('.adjusted-percent-table').forEach(table => table.classList.toggle('hide-detail', this.checked))">
-        Collapse detail columns
-    </label>
+<div class="detail-column-controls year-column-controls">
+    <span>
+        <input type="checkbox" id="show-year-details" checked>
+        <label for="show-year-details">Details</label>
+    </span>
+    <span>
+        <input type="checkbox" id="show-year-runner-up">
+        <label for="show-year-runner-up">Runner-up</label>
+    </span>
+    <span>
+        <input type="checkbox" id="show-year-gap">
+        <label for="show-year-gap">Gap</label>
+    </span>
+    <span>
+        <input type="checkbox" id="show-year-third">
+        <label for="show-year-third">Third</label>
+    </span>
 </div>
 
 <div class="sticky-header-table-container">
-    <table class="results-table sticky-header-table sortable song-table adjusted-percent-table hide-detail years-table">
+    <table class="results-table sticky-header-table sortable song-table hide-runner-up hide-gap hide-third years-table">
         <thead>
             <tr>
                 <th>Year</th>
                 <th>Winner</th>
-                <th>Artist</th>
-                <th>Title</th>
-                <th>Language</th>
-                <th>Points</th>
-                <th>% of Max</th>
-                <th class="detail-col" title="Midpoint-adjusted points percentage">Adjusted %</th>
-                <th>Submitter</th>
+                <th class="artist">Artist</th>
+                <th class="detail-col">Language</th>
+                <th>Pts</th>
+                <th class="percent">Pct</th>
+                <th class="detail-col">Submitter</th>
+                <th class="runner-up-col podium-start">Runner-up</th>
+                <th class="runner-up-col">Pts</th>
+                <th class="percent runner-up-col">Pct</th>
+                <th class="gap-col runner-up-col">Gap</th>
+                <th class="percent gap-col runner-up-col">%&nbsp;Gap</th>
+                <th class="third-col podium-start">Third</th>
+                <th class="third-col">Pts</th>
+                <th class="percent third-col">Pct</th>
             </tr>
         </thead>
         <tbody>
@@ -52,36 +112,21 @@
             <tr data-value="{{ loop.index }}">
                 <td class="year"><a href="{{ url_for('year.year', year=year.id) }}"><b>{{ year.id }}</b></a></td>
                 {% if year.status == 'ongoing' %}
-                <td colspan="8" class="ongoing-shows">
+                <td colspan="10" class="ongoing-shows">
                     {% for show in year.shows %}
                     <a href="{{ url_for('year.results', year=year.id, show=show.short_name) }}">{{ show.show_name }}</a>{{ ', ' if not loop.last }}
                     {% endfor %}
                 </td>
                 {% elif winner %}
-                <td><a href="{{ url_for('country.country', code=winner.country.cc) }}"><div class="country">
-                    {{ flag(winner.country.cc, 42, winner.country.name, variant=winner.country.flag_variant) }}
-                    {{ winner.country.name }}
-                </div></a></td>
+                <td>{{ podium_song(winner) }}</td>
                 <td class="artist"><div class="song-artist">{{ artist_links(winner) }}</div></td>
-                <td class="title">
-                    <div class="song-title">
-                        <a href="{{ url_for('country.details', code=winner.country.cc.lower(), year=winner.year.id) }}">
-                            <span lang="{{winner.title_lang.str("Latn", winner.country.cc)}}">{{ winner.title }}</span>
-                        </a>
-                    {% if winner.native_title %}
-                        <a href="{{ url_for('country.details', code=winner.country.cc.lower(), year=winner.year.id) }}">
-                            <bdi lang="{{winner.native_lang.str(None, winner.country.cc)}}">{{ winner.native_title }}</bdi>
-                        </a>
-                    {% endif %}
-                    </div>
-                </td>
-                <td class="language">{{ language_links(winner.languages) }}</td>
+                <td class="language detail-col">{{ language_links(winner.languages) }}</td>
                 <td class="points">{{ winner.vote_data.sum }}</td>
                 <td class="percent">{{ winner.vote_data.pct() }}</td>
-                <td class="percent detail-col">{{ winner.vote_data.adjusted_pct() }}</td>
-                <td class="submitter">{{ submitter_link(winner.submitter) }}</td>
+                <td class="submitter detail-col">{{ submitter_link(winner.submitter) }}</td>
+                {{ podium_cells(year) }}
                 {% else %}
-                <td colspan="8"></td>
+                <td colspan="10"></td>
                 {% endif %}
             </tr>
         {% endfor %}
@@ -91,18 +136,24 @@
 
 <h2>Specials</h2>
 <div class="sticky-header-table-container">
-    <table class="results-table sticky-header-table sortable song-table adjusted-percent-table hide-detail years-table">
+    <table class="results-table sticky-header-table sortable song-table hide-runner-up hide-gap hide-third years-table">
         <thead>
             <tr>
                 <th>Special</th>
                 <th>Winner</th>
-                <th>Artist</th>
-                <th>Title</th>
-                <th>Language</th>
-                <th>Points</th>
-                <th>% of Max</th>
-                <th class="detail-col" title="Midpoint-adjusted points percentage">Adjusted %</th>
-                <th>Submitter</th>
+                <th class="artist">Artist</th>
+                <th class="detail-col">Language</th>
+                <th>Pts</th>
+                <th class="percent">Pct</th>
+                <th class="detail-col">Submitter</th>
+                <th class="runner-up-col podium-start">Runner-up</th>
+                <th class="runner-up-col">Pts</th>
+                <th class="percent runner-up-col">Pct</th>
+                <th class="gap-col runner-up-col">Gap</th>
+                <th class="percent gap-col runner-up-col">%&nbsp;Gap</th>
+                <th class="third-col podium-start">Third</th>
+                <th class="third-col">Pts</th>
+                <th class="percent third-col">Pct</th>
             </tr>
         </thead>
         <tbody>
@@ -111,31 +162,15 @@
             <tr data-value="{{ loop.index }}">
                 <td data-value="{{ loop.index }}" class="year"><a href="{{ url_for('year.special', short_name=special.special_short_name) }}"><b>{{ special.special_name }}</b></a></td>
                 {% if winner %}
-                {% set winner_url = url_for('country.special_details', code=winner.country.cc.lower(), special_short_name=special.special_short_name, entry_number=winner.entry_number) %}
-                <td><a href="{{ url_for('country.country', code=winner.country.cc) }}"><div class="country">
-                    {{ flag(winner.country.cc, 42, winner.country.name, variant=winner.country.flag_variant) }}
-                    {{ winner.country.name }}
-                </div></a></td>
+                <td>{{ podium_song(winner) }}</td>
                 <td class="artist"><div class="song-artist">{{ artist_links(winner) }}</div></td>
-                <td class="title">
-                    <div class="song-title">
-                        <a href="{{ winner_url }}">
-                            <span lang="{{winner.title_lang.str('Latn', winner.country.cc)}}">{{ winner.title }}</span>
-                        </a>
-                    {% if winner.native_title %}
-                        <a href="{{ winner_url }}">
-                            <bdi lang="{{winner.native_lang.str(None, winner.country.cc)}}">{{ winner.native_title }}</bdi>
-                        </a>
-                    {% endif %}
-                    </div>
-                </td>
-                <td class="language">{{ language_links(winner.languages) }}</td>
+                <td class="language detail-col">{{ language_links(winner.languages) }}</td>
                 <td class="points">{{ winner.vote_data.sum }}</td>
                 <td class="percent">{{ winner.vote_data.pct() }}</td>
-                <td class="percent detail-col">{{ winner.vote_data.adjusted_pct() }}</td>
-                <td class="submitter">{{ submitter_link(winner.submitter) }}</td>
+                <td class="submitter detail-col">{{ submitter_link(winner.submitter) }}</td>
+                {{ podium_cells(special) }}
                 {% else %}
-                <td colspan="8"></td>
+                <td colspan="10"></td>
                 {% endif %}
             </tr>
         {% endfor %}

@@ -8,7 +8,7 @@ from ...utils import (
     Song,
     UserPermissions,
     get_show_results_for_songs,
-    get_year_index_winners,
+    get_year_index_podiums,
     get_year_overview_songs,
     get_year_placements,
     render_template,
@@ -183,9 +183,12 @@ def index():
         for show in cursor.fetchall():
             shows_by_year[show["year_id"]].append(show)
 
-    winners = get_year_index_winners()
+    podiums = get_year_index_podiums()
     for item in (*years, *specials):
-        item["winner"] = winners.get(item["id"])
+        podium = podiums.get(item["id"], {})
+        item["winner"] = podium.get(1)
+        item["runner_up"] = podium.get(2)
+        item["third"] = podium.get(3)
 
     return render_template(
         "year/index.html", years=years, upcoming=upcoming, specials=specials

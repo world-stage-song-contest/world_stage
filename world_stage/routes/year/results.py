@@ -103,6 +103,7 @@ def _prepare_qualification_results(show_data, songs, access: str, reveal: str):
                     "cc": song.country.cc,
                     "name": song.country.name,
                     "variant": song.country.flag_variant,
+                    "entry_number": song.entry_number,
                     "cls": "qual-dtf" if index == 0 else "qual-sc",
                     "special": special,
                 }

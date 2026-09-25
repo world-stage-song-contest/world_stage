@@ -154,10 +154,14 @@ class VoteData:
             and self.pts == other.pts
         )
 
-    def pct(self) -> str:
+    @property
+    def pct_value(self) -> float:
         if not self.show_voters or not self.max_pts:
-            return "0.00%"
-        return f"{(self.sum / (self.show_voters * self.max_pts)) * 100:.2f}%"
+            return 0.0
+        return (self.sum / (self.show_voters * self.max_pts)) * 100
+
+    def pct(self) -> str:
+        return f"{self.pct_value:.2f}%"
 
     def adjusted_pct(self) -> str:
         if self.adjusted_points_percentage is None:

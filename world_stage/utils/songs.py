@@ -992,21 +992,16 @@ def get_show_result_entries(
     return songs
 
 
-def get_year_index_winners() -> dict[int, Song]:
-    """Load every closed year's winner as one specialized bulk operation.
-
-    ``country_year_results`` is authoritative for the winning song. Starting
-    from that small set lets PostgreSQL hydrate only winners instead of
-    expanding ``current_song`` once for every year on the index page.
-    """
+def get_year_index_podiums() -> dict[int, dict[int, Song]]:
+    """Load the top three songs for each closed year."""
     sql: LiteralString = """
-WITH RECURSIVE winners AS (
-    SELECT cyr.year_id, MIN(cyr.song_id) AS song_id
+WITH RECURSIVE podium AS (
+    SELECT cyr.year_id, cyr.place, MIN(cyr.song_id) AS song_id
     FROM country_year_results AS cyr
-    JOIN year AS winner_year ON winner_year.id = cyr.year_id
-    WHERE cyr.place = 1
-      AND winner_year.status = 'closed'
-    GROUP BY cyr.year_id
+    JOIN year AS podium_year ON podium_year.id = cyr.year_id
+    WHERE cyr.place BETWEEN 1 AND 3
+      AND podium_year.status = 'closed'
+    GROUP BY cyr.year_id, cyr.place
 ), progression_paths(source_show_id, target_show_id, distance) AS (
     SELECT source_show_id, target_show_id, 1
     FROM show_progression
@@ -1028,13 +1023,13 @@ WITH RECURSIVE winners AS (
                ORDER BY show_tiers.tier, csr.place, csr.show_id
            ) AS result_number
     FROM country_show_results AS csr
-    JOIN winners ON winners.song_id = csr.song_id
-                AND winners.year_id = csr.year_id
+    JOIN podium ON podium.song_id = csr.song_id
+                AND podium.year_id = csr.year_id
     JOIN show_tiers ON show_tiers.show_id = csr.show_id
     WHERE csr.result_mode = 'official'
 )
 SELECT
-    song.id, data.title,
+    song.id, podium.place AS year_place, data.title,
     artist_credit_name(data.artist_credit_set_id) AS artist,
     COALESCE((
         SELECT JSONB_AGG(JSONB_BUILD_OBJECT(
@@ -1083,9 +1078,9 @@ SELECT
     result.adjusted_max_possible_points AS result_adjusted_max_possible_points,
     result.points_midpoint AS result_points_midpoint,
     result.adjusted_points_percentage AS result_adjusted_points_percentage,
-    COALESCE(winner_song_show.penalty, 0) AS result_penalty
-FROM winners
-JOIN song ON song.id = winners.song_id
+    COALESCE(podium_song_show.penalty, 0) AS result_penalty
+FROM podium
+JOIN song ON song.id = podium.song_id
 JOIN LATERAL (
     SELECT song_data.*
     FROM song_data
@@ -1108,9 +1103,9 @@ LEFT JOIN LATERAL (
 ) AS status ON true
 JOIN ranked_results AS result
   ON result.song_id = song.id AND result.result_number = 1
-LEFT JOIN song_show AS winner_song_show
-  ON winner_song_show.song_id = result.song_id
- AND winner_song_show.show_id = result.show_id
+LEFT JOIN song_show AS podium_song_show
+  ON podium_song_show.song_id = result.song_id
+ AND podium_song_show.show_id = result.show_id
 JOIN country ON country.id = song.country_id
 JOIN year ON year.id = song.year_id
 LEFT JOIN account ON account.id = data.submitter_id
@@ -1124,9 +1119,13 @@ ORDER BY song.year_id
 """
     cursor = get_db().cursor()
     cursor.execute(sql)
-    songs = _songs_from_rows(cursor.fetchall())
+    rows = cursor.fetchall()
+    songs = _songs_from_rows(rows)
     _attach_languages(songs)
-    return {song.year.id: song for song in songs}
+    podiums: dict[int, dict[int, Song]] = {}
+    for row, song in zip(rows, songs, strict=True):
+        podiums.setdefault(song.year.id, {})[row["year_place"]] = song
+    return podiums
 
 
 _YEAR_OVERVIEW_SQL: LiteralString = (

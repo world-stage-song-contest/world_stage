@@ -130,3 +130,7 @@ td.extra-visible {
 .qualifier-reveal {
     margin: 0.5em 0;
 }
+
+.qualifier-reveal .country-list + .country-list {
+    margin-top: 1em;
+}
