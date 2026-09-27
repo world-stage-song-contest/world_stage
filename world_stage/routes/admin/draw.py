@@ -300,9 +300,10 @@ def draw_final(
     if not show_data:
         return render_template("error.html", error=f"Invalid show '{show}' for {year}"), 404
 
+    can_draw = show_data.status in ("none", "draw")
     songs = (
         get_show_draw_entries(year, show)
-        if show_data.status == "none"
+        if can_draw
         else get_show_lineup(year, show)
     )
 
@@ -329,7 +330,7 @@ def draw_final(
         ([s.id for s in songs],),
     )
     language_by_song = {row["song_id"]: row["language_id"] for row in cursor.fetchall()}
-    if show_data.status == "none":
+    if can_draw:
         song_by_id = {song.id: song for song in songs}
         draw_order_entries = draw_running_order(
             [

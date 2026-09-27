@@ -402,45 +402,70 @@ def spread_running_order(entries: list[DrawEntry], rng: random.Random) -> list[D
             break
 
     ordered = [entry for entry in result if entry is not None]
-    if any(entry.tags("genre") or entry.tags("subgenre") for entry in ordered):
-        _spread_tags(ordered)
+    if any(entry.tags(key) for entry in ordered for key in BALANCE_KEYS):
+        _spread_tags(ordered, rng)
     return ordered
 
 
-def _spread_tags(entries: list[DrawEntry]) -> None:
-    """Weight spacing by shared tags. Give subgenre matches twice the weight."""
-    def pair_cost(a: DrawEntry, b: DrawEntry, distance: int) -> tuple[float, ...]:
-        return (
-            float(distance == 1 and (a.code == b.code or a.submitter == b.submitter)),
-            float(a.code == b.code) / distance,
-            sum(
-                (2 if key == "subgenre" else 1) * len(a.tags(key) & b.tags(key))
-                for key in BALANCE_KEYS
-            ) / distance,
+def _spread_tags(entries: list[DrawEntry], rng: random.Random) -> None:
+    """Minimize the shortest genre gaps first. Use other matches to break ties."""
+    weights = {
+        (a.song_id, b.song_id): (
+            len(a.tags("genre") & b.tags("genre")),
+            int(a.code == b.code or a.submitter == b.submitter),
+            int(a.code == b.code),
+            len(a.tags("language") & b.tags("language"))
+            + 2 * len(a.tags("subgenre") & b.tags("subgenre")),
         )
+        for a in entries
+        for b in entries
+        if a is not b
+    }
+    cost_size = len(entries) - 1 + 3
 
-    for _ in range(6):
-        improved = False
-        for i in range(len(entries)):
-            for j in range(i + 1, len(entries)):
-                delta = [0.0, 0.0, 0.0]
-                for k, entry in enumerate(entries):
-                    if k in (i, j):
-                        continue
-                    before = pair_cost(entries[i], entry, abs(i - k))
-                    other_before = pair_cost(entries[j], entry, abs(j - k))
-                    after = pair_cost(entries[j], entry, abs(i - k))
-                    other_after = pair_cost(entries[i], entry, abs(j - k))
-                    for component in range(len(delta)):
-                        delta[component] += (
-                            after[component] + other_after[component]
-                            - before[component] - other_before[component]
-                        )
-                if tuple(round(value, 10) for value in delta) < (0, 0, 0):
-                    entries[i], entries[j] = entries[j], entries[i]
-                    improved = True
-        if not improved:
-            break
+    def add_pair(
+        cost: list[float], a: DrawEntry, b: DrawEntry, distance: int, sign: int
+    ) -> None:
+        genre, adjacent, country, tags = weights[a.song_id, b.song_id]
+        cost[distance - 1] += sign * genre
+        cost[-3] += sign * adjacent * (distance == 1)
+        cost[-2] += sign * country / distance
+        cost[-1] += sign * tags / distance
+
+    def score(order: list[DrawEntry]) -> tuple[float, ...]:
+        cost = [0.0] * cost_size
+        for i, entry in enumerate(order):
+            for j in range(i + 1, len(order)):
+                add_pair(cost, entry, order[j], j - i, 1)
+        return tuple(round(value, 10) for value in cost)
+
+    best = entries[:]
+    best_score = score(best)
+    for attempt in range(8):
+        candidate = entries[:]
+        if attempt:
+            rng.shuffle(candidate)
+        for _ in range(6):
+            improved = False
+            for i in range(len(candidate)):
+                for j in range(i + 1, len(candidate)):
+                    delta = [0.0] * cost_size
+                    for k, entry in enumerate(candidate):
+                        if k in (i, j):
+                            continue
+                        add_pair(delta, candidate[i], entry, abs(i - k), -1)
+                        add_pair(delta, candidate[j], entry, abs(j - k), -1)
+                        add_pair(delta, candidate[j], entry, abs(i - k), 1)
+                        add_pair(delta, candidate[i], entry, abs(j - k), 1)
+                    if tuple(round(value, 10) for value in delta) < (0,) * cost_size:
+                        candidate[i], candidate[j] = candidate[j], candidate[i]
+                        improved = True
+            if not improved:
+                break
+        candidate_score = score(candidate)
+        if candidate_score < best_score:
+            best, best_score = candidate, candidate_score
+    entries[:] = best
 
 
 def draw_semifinals(

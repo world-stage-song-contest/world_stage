@@ -1,4 +1,5 @@
 from collections import Counter
+from itertools import pairwise
 
 import pytest
 from hypothesis import given, settings
@@ -137,20 +138,33 @@ def test_draw_rejects_capacity_that_cannot_hold_every_entry(sizes, seed):
     size=st.integers(min_value=3, max_value=15),
     tag=st.integers(min_value=1, max_value=32767),
     seed=st.integers(),
+    field=st.sampled_from(["genre", "subgenre", "language"]),
+    shared_genre=st.booleans(),
+    single_show=st.booleans(),
 )
-def test_running_order_spreads_a_subgenre_within_one_genre(size, tag, seed):
-    entries = _make_pots([size])[1]
+def test_draws_spread_shared_tags(size, tag, seed, field, shared_genre, single_show):
+    pots = _make_pots([size])
+    entries = pots[1]
     for index, entry in enumerate(entries):
-        entry.update(genre=[1], language=None, subgenre=tag if index < 2 else None)
+        entry.update(genre=[1] if shared_genre else [], language=None, subgenre=None)
+        entry[field] = ([tag] if index < 2 else []) if field == "genre" else (
+            tag if index < 2 else None
+        )
 
-    result = draw_running_order(entries, seed)
+    def draw():
+        if single_show:
+            return draw_running_order(entries, seed)
+        return draw_semifinals(pots, ["sf1"], [size], seed)["sf1"]
 
-    positions = [index for index, entry in enumerate(result) if entry["subgenre"] == tag]
+    result = draw()
+
+    shared_ids = {entry["song_id"] for entry in entries[:2]}
+    positions = [index for index, entry in enumerate(result) if entry["song_id"] in shared_ids]
     assert positions == [0, size - 1]
     assert Counter(entry["song_id"] for entry in result) == Counter(
         entry["song_id"] for entry in entries
     )
-    assert result == draw_running_order(entries, seed)
+    assert result == draw()
 
 
 @settings(max_examples=30, deadline=None)
@@ -191,6 +205,43 @@ def test_running_order_separates_larger_genre_overlaps_more(tags, seed):
     most_shared_distance = abs(positions[entries[0]["song_id"]] - positions[entries[1]["song_id"]])
     least_shared_distance = abs(positions[entries[0]["song_id"]] - positions[entries[2]["song_id"]])
     assert most_shared_distance > least_shared_distance
+
+
+@settings(max_examples=50, deadline=None)
+@given(
+    data=st.data(),
+    metadata=st.lists(
+        st.tuples(*(st.integers(min_value=1, max_value=4) for _ in range(4))),
+        min_size=3,
+        max_size=12,
+    ),
+    genre=st.integers(min_value=1, max_value=32767),
+    seed=st.integers(),
+)
+def test_genre_spacing_takes_priority_over_other_matches(data, metadata, genre, seed):
+    entries = _make_pots([len(metadata)])[1]
+    shared_count = data.draw(st.integers(min_value=2, max_value=len(entries)))
+    for index, (entry, (country, submitter, language, subgenre)) in enumerate(
+        zip(entries, metadata, strict=True)
+    ):
+        entry.update(
+            genre=[genre] if index < shared_count else [],
+            cc=str(country),
+            submitter=submitter,
+            language=language,
+            subgenre=subgenre,
+        )
+
+    result = draw_running_order(entries, seed)
+
+    positions = [index for index, entry in enumerate(result) if entry["genre"]]
+    adjacent = sum(right - left == 1 for left, right in pairwise(positions))
+    assert adjacent == max(0, shared_count - (len(entries) - shared_count + 1))
+    if shared_count == 2:
+        assert positions == [0, len(entries) - 1]
+    assert Counter(entry["song_id"] for entry in result) == Counter(
+        entry["song_id"] for entry in entries
+    )
 
 
 @settings(max_examples=30, deadline=None)

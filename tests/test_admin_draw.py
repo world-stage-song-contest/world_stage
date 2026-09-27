@@ -126,14 +126,14 @@ def test_draw_accepts_exactly_the_assignments_that_separate_each_pot(client, db,
     property_test()
 
 
-def test_published_individual_draw_uses_the_saved_running_order(client, db, draw_setup):
+def test_individual_draw_with_results_uses_the_saved_running_order(client, db, draw_setup):
     countries = tuple(draw_setup)
     show_id = db.execute(
         "SELECT id FROM show WHERE year_id = 2025 AND short_name = 'sf1'"
     ).fetchone()["id"]
 
     @given(
-        status=st.sampled_from(["draw", "partial", "full"]),
+        status=st.sampled_from(["partial", "full"]),
         order=st.permutations(countries),
     )
     def property_test(status, order):
@@ -162,7 +162,7 @@ def test_published_individual_draw_uses_the_saved_running_order(client, db, draw
     property_test()
 
 
-def test_unpublished_draw_uses_host_then_source_show_qualification_order(
+def test_pending_draw_uses_host_then_source_show_qualification_order(
     client, db, draw_setup
 ):
     source_order = ["US", "ES", "FR", "DE"]
@@ -255,11 +255,16 @@ def test_unpublished_draw_uses_host_then_source_show_qualification_order(
     assert [song["id"] for song in initial_repechage["songs"]] == expected_repechage_input
 
     @given(
+        status=st.sampled_from(["none", "draw"]),
         target_order=st.permutations(source_order),
         repechage_order=st.permutations(("US", "DE")),
     )
-    def property_test(target_order, repechage_order):
+    def property_test(status, target_order, repechage_order):
         with db.cursor() as cursor:
+            cursor.execute(
+                "UPDATE show SET status = %s WHERE id = ANY(%s)",
+                (status, [final_id, repechage_id]),
+            )
             cursor.executemany(
                 """UPDATE song_show SET running_order = %s
                    WHERE show_id = %s AND song_id = %s""",
