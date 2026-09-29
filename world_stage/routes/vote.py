@@ -19,6 +19,7 @@ from ..utils import (
     render_template,
     require_user,
 )
+from ..utils.show_metadata import get_show_poster
 from ..utils.voting import parse_ballot_form
 
 bp = Blueprint("vote", __name__, url_prefix="/vote")
@@ -318,6 +319,7 @@ def vote(show: str, user: tuple[int, str]):
 
     return render_template(
         "vote/vote.html",
+        recap_poster=get_show_poster(get_db().cursor(), show_data.id),
         songs=all_songs,
         song_rules=song_rules,
         forced_song_by_score={
@@ -480,6 +482,7 @@ def vote_post(show: str, user: tuple[int, str]):
 
     return render_template(
         "vote/vote.html",
+        recap_poster=get_show_poster(get_db().cursor(), show_data.id),
         songs=songs,
         song_rules=song_rules,
         forced_song_by_score={

@@ -18,6 +18,7 @@ from ..utils import (
     render_template,
     require_user,
 )
+from ..utils.show_metadata import get_show_poster
 from ..utils.types import VoteData
 from ..utils.voting import parse_ballot_form, pool_max_score, result_points
 
@@ -310,6 +311,7 @@ def vote(year: str, show: str, user: tuple[int, str]):
 
     return render_template(
         "vote/vote.html",
+        recap_poster=get_show_poster(get_db().cursor(), show_data.id),
         songs=songs,
         song_rules=song_rules,
         forced_song_by_score={},
@@ -771,6 +773,7 @@ def vote_post(year: str, show: str, user: tuple[int, str]):
             selected[key] = {"sid": song_id, "cc": songs_by_id[song_id].country.cc, "score": point}
     return render_template(
         "vote/vote.html",
+        recap_poster=get_show_poster(get_db().cursor(), show_data.id),
         songs=selectable_songs,
         song_rules=song_rules,
         forced_song_by_score={},

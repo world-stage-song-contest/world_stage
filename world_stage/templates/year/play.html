@@ -299,8 +299,11 @@
         source.type = media.contentType || entryMime(media.url);
         videoEl.appendChild(source);
 
-        // Update poster via video.js so its overlay stays in sync.
-        player.poster(entry.poster || media.thumbnail || '');
+        if (entry.kind === 'song' || entry.kind === 'postcard') {
+            player.poster(entry.poster || media.thumbnail || '');
+        } else {
+            player.poster(entry.poster || '');
+        }
 
         // Replace the previous entry's subtitles with this entry's
         // track. Remote tracks are not cleared when the media source

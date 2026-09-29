@@ -161,6 +161,11 @@
     <h2>Year settings</h2>
     <form method="post" action="{{ url_for('admin.manage_post', year=year.id) }}">
     <div>
+        <label for="year_poster_url">Logo URL</label>
+        <input type="url" name="poster_url" id="year_poster_url"
+               value="{{ year.metadata.get('poster_url') or '' }}">
+    </div>
+    <div>
         <input type="checkbox" name="opening" value="true" id="year_opening" {% if year.metadata.get('opening') %}checked{% endif %}>
         <label for="year_opening">Use custom opener</label>
     </div>

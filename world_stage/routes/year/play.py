@@ -14,7 +14,7 @@ from ...utils import (
 from ...utils.booleans import query_bool
 from ...utils.playlist_media import resolve_playlist_media
 from ...utils.playlists import format_m3u, song_play_entries
-from ...utils.show_metadata import get_show_segments
+from ...utils.show_metadata import get_show_poster, get_show_segments
 from .common import bp, resolve_special
 
 
@@ -115,7 +115,7 @@ def get_show_play_entries(
                 "https://media.world-stage.org/recaps/"
                 f"{abs(show_data.year):04d}{show_data.short_name}.mov"
             ),
-            "poster": None,
+            "poster": get_show_poster(cursor, show_data.id),
             "vtt": None,
         }
     )

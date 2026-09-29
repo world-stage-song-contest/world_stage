@@ -21,6 +21,9 @@ def validate_metadata(metadata: object, *, year: bool = False) -> str | None:
         for key in ("opening", "countdown"):
             if key in metadata and not isinstance(metadata[key], bool):
                 return f"{key} must be a boolean."
+        poster = metadata.get("poster_url")
+        if poster is not None and poster != "" and not is_media_url(poster):
+            return "Video cover URL must be an HTTP or HTTPS URL or null."
     else:
         if metadata.get("opening") is not None and not is_media_url(metadata["opening"]):
             return "Opening must be a media.world-stage.org URL or null."
@@ -40,6 +43,17 @@ def interval_chunks(intervals: list[str]) -> list[list[str]]:
         chunks.append(intervals[start:end])
         start = end
     return chunks
+
+
+def get_show_poster(cursor, show_id: int) -> str:
+    cursor.execute(
+        """SELECT year.metadata ->> 'poster_url' AS poster_url
+           FROM show
+           JOIN year ON year.id = show.year_id
+           WHERE show.id = %s""",
+        (show_id,),
+    )
+    return cursor.fetchone()["poster_url"] or ""
 
 
 def _get_opening_act_country(cursor, year: int, short_name: str) -> str | None:
@@ -90,11 +104,12 @@ def get_show_segments(cursor, show_id: int) -> tuple[list[dict], list[dict]]:
     metadata = show["metadata"]
     year_metadata = show["year_metadata"]
     media = "https://media.world-stage.org"
+    poster = year_metadata.get("poster_url") or ""
 
     def entry(kind: str, title: str, url: str) -> dict:
         return {
             "kind": kind, "title": title, "url": url, "shuffleable": False,
-            "cc": "", "country": "", "artist": "", "poster": None, "vtt": None,
+            "cc": "", "country": "", "artist": "", "poster": poster, "vtt": None,
         }
 
     opening_url = (

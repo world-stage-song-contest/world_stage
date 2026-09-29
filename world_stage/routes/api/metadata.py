@@ -19,6 +19,8 @@ def _request_metadata(table: Literal["year", "show"]):
         key: values[-1] for key, values in request.form.lists() if key != "return_to"
     }
     if table == "year":
+        if "poster_url" in metadata:
+            metadata["poster_url"] = metadata["poster_url"].strip() or None
         for key in ("opening", "countdown"):
             if key in metadata and (value := parse_bool(metadata[key])) is not None:
                 metadata[key] = value

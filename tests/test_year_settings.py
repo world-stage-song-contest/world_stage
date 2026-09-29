@@ -17,16 +17,20 @@ def test_year_form_saves_all_settings_together(client, db, login):
         special=st.booleans(), status=st.sampled_from(["open", "closed", "ongoing"]),
         style=st.sampled_from(["", "esc-1997"]), opening=st.booleans(),
         countdown=st.booleans(), submissions=st.booleans(), clear_host=st.booleans(),
+        poster=st.one_of(st.just(""), st.text(
+            alphabet="abcdefghijklmnopqrstuvwxyz", min_size=1, max_size=20
+        ).map(lambda name: f"https://images.example/{name}.png")),
     )
-    def check(special, status, style, opening, countdown, submissions, clear_host):
+    def check(special, status, style, opening, countdown, submissions, clear_host, poster):
         year = -2033 if special else 2025
         db.execute(
             """UPDATE year SET status = 'open', host_id = %s,
-                      metadata = '{"other": "keep"}' WHERE id = %s""",
+                      metadata = '{"other": "keep", "poster_url": "https://old.example/cover.png"}'
+               WHERE id = %s""",
             (None if special else 'US', year),
         )
         db.commit()
-        form = {"year_status": status, "scoreboard_style": style}
+        form = {"year_status": status, "scoreboard_style": style, "poster_url": f" {poster} "}
         if not special:
             form["host_id"] = "" if clear_host else "US"
         for name, value in (("opening", opening), ("countdown", countdown),
@@ -45,7 +49,8 @@ def test_year_form_saves_all_settings_together(client, db, login):
         assert row == {
             "status": status, "scoreboard_style": style or None,
             "submissions_open": submissions,
-            "metadata": {"other": "keep", "opening": opening, "countdown": countdown},
+            "metadata": {"other": "keep", "opening": opening, "countdown": countdown,
+                         "poster_url": poster or None},
             "host_id": None if special or clear_host else "US",
         }
         assert client.get(response.location, headers={"Accept": "text/html"}).status_code == 200

@@ -20,10 +20,14 @@ def test_metadata_updates_round_trip_and_preserve_unspecified_values(client, db,
         opening=st.booleans(), countdown=st.booleans(),
         intervals=st.lists(st.integers(0, 100), max_size=9),
         method=st.sampled_from(["POST", "PUT"]),
+        poster=st.one_of(st.none(), st.text(
+            alphabet="abcdefghijklmnopqrstuvwxyz", min_size=1, max_size=20
+        ).map(lambda name: f"https://images.example/{name}.png")),
     )
-    def check(opening, countdown, intervals, method):
+    def check(opening, countdown, intervals, method, poster):
         for path, initial, patch in (
-            ("/api/year/2025/metadata", {"opening": opening}, {"countdown": countdown}),
+            ("/api/year/2025/metadata", {"opening": opening, "poster_url": poster},
+             {"countdown": countdown, "poster_url": None}),
             ("/api/show/2025-f/metadata", {"opening": f"{MEDIA}/opening.mov"},
              {"intervals": [f"{MEDIA}/act-{value}.mov" for value in intervals]}),
         ):
@@ -82,10 +86,15 @@ def test_invalid_metadata_is_rejected_without_changes(client, db, alice_headers)
     @given(
         method=st.sampled_from(["POST", "PUT", "PATCH"]),
         value=st.one_of(st.none(), st.integers(), st.lists(st.booleans()), st.text()),
+        invalid_poster=st.one_of(
+            st.integers(), st.booleans(), st.lists(st.booleans()),
+            st.text(alphabet="abcdef", min_size=1).map(lambda text: f"javascript:{text}"),
+        ),
     )
-    def check(method, value):
+    def check(method, value, invalid_poster):
         for path, body in (
             ("/api/year/2025/metadata", {"opening": value}),
+            ("/api/year/2025/metadata", {"poster_url": invalid_poster}),
             ("/api/show/2025-f/metadata", {"intervals": value}),
         ):
             if body.get("intervals") == []:
@@ -179,12 +188,17 @@ def test_metadata_forms_save_typed_values_and_return_to_management(client, db, l
         intervals=st.lists(st.integers(0, 99), max_size=8), special=st.booleans(),
         multipart=st.booleans(), return_to=st.booleans(),
         method=st.sampled_from(["POST", "PUT"]),
+        poster=st.one_of(st.just(""), st.text(
+            alphabet="abcdefghijklmnopqrstuvwxyz", min_size=1, max_size=20
+        ).map(lambda name: f"https://images.example/{name}.png")),
     )
-    def check(opening, countdown, custom_opening, intervals, special, multipart, return_to, method):
+    def check(opening, countdown, custom_opening, intervals, special, multipart, return_to,
+              method, poster):
         year = -2032 if special else 2025
         db.execute("UPDATE show SET year_id = %s WHERE id = %s", (year, show_id))
         db.commit()
         year_form = MultiDict()
+        year_form.add("poster_url", f" {poster} ")
         if opening:
             year_form.add("opening", "on")
         if countdown:
@@ -202,7 +216,7 @@ def test_metadata_forms_save_typed_values_and_return_to_management(client, db, l
         for path, form, expected in (
             (f"/api/year/{year}/metadata", year_form,
              {key: True for key, checked in (("opening", opening), ("countdown", countdown))
-              if checked}),
+              if checked} | {"poster_url": poster or None}),
             (f"/api/show/{show_key}/metadata", show_form, expected_show),
         ):
             if return_to:

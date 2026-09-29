@@ -32,8 +32,15 @@ def test_full_show_is_optional_and_preserves_song_order(client, db, login):
     db.commit()
 
     @settings(max_examples=20, deadline=None)
-    @given(postcards=st.booleans(), intervals=st.integers(0, 12), special=st.booleans())
-    def check(postcards, intervals, special):
+    @given(
+        postcards=st.booleans(), intervals=st.integers(0, 12), special=st.booleans(),
+        nf=st.one_of(st.none(), st.text(alphabet="abcdefghijklmnopqrstuvwxyz", min_size=2,
+                                      max_size=8)),
+        poster=st.one_of(st.none(), st.just(""), st.text(
+            alphabet="abcdefghijklmnopqrstuvwxyz", min_size=1, max_size=20
+        ).map(lambda name: f"https://images.example/{name}.png")),
+    )
+    def check(postcards, intervals, special, nf, poster):
         year = -2025 if special else 2025
         if special:
             db.execute(
@@ -41,13 +48,28 @@ def test_full_show_is_optional_and_preserves_song_order(client, db, login):
                    VALUES (-2025, 'closed', 'Test Special', 'test-full-show')
                    ON CONFLICT DO NOTHING"""
             )
+        nf_id = None
+        if nf:
+            nf_id = db.execute(
+                """INSERT INTO national_final (year_id, owner_id, short_name, name)
+                   VALUES (%s, 1, %s, 'Test final')
+                   ON CONFLICT (year_id, short_name) DO UPDATE SET name = EXCLUDED.name
+                   RETURNING id""",
+                (year, nf),
+            ).fetchone()["id"]
         urls = [f"{MEDIA}/act-{i}.json" for i in range(intervals)]
         db.execute(
-            "UPDATE show SET year_id = %s, metadata = %s WHERE id = %s",
-            (year, Jsonb({"opening": f"{MEDIA}/opening.mov", "intervals": urls}), show_id),
+            "UPDATE show SET year_id = %s, national_final_id = %s, metadata = %s WHERE id = %s",
+            (year, nf_id, Jsonb({"opening": f"{MEDIA}/opening.mov", "intervals": urls}), show_id),
+        )
+        db.execute(
+            "UPDATE year SET metadata = %s WHERE id = %s",
+            (Jsonb({"poster_url": poster} if poster is not None else {}), year),
         )
         db.commit()
-        path = "/year/special/test-full-show/f/play" if special else "/year/2025/f/play"
+        show = f"{nf}-f" if nf else "f"
+        year_key = "special/test-full-show" if special else "2025"
+        path = f"/year/{year_key}/{show}/play"
         def get(**query):
             response = client.get(
                 path, query_string={"postcards": str(postcards).lower(), **query},
@@ -69,12 +91,18 @@ def test_full_show_is_optional_and_preserves_song_order(client, db, login):
         assert full[0]["kind"] == "opening"
         assert full[1]["url"] == f"{MEDIA}/opening.mov"
         fixed = [entry for entry in full if entry["kind"] not in ("song", "postcard")]
+        assert all(entry["poster"] == (poster or "")
+                   for entry in [normal[-1], *fixed])
         assert all(entry["shuffleable"] is False for entry in fixed)
         assert [entry["kind"] for entry in fixed if entry["kind"] != "interval"] == [
             "opening", "opening", "announcement", "recap", "recap", "countdown"
         ]
 
-    check()
+    try:
+        check()
+    finally:
+        db.execute("UPDATE year SET metadata = '{}' WHERE id IN (2025, -2025)")
+        db.commit()
 
 
 @settings(max_examples=20, deadline=None)

@@ -561,6 +561,12 @@ def _save_year_settings(cursor, year: int, body, is_form: bool):
     }
     if not all(isinstance(value, bool) for value in flags.values()):
         return render_template("error.html", error="Invalid checkbox value"), 400
+    metadata = {key: flags[key] for key in ("opening", "countdown")}
+    if "poster_url" in body:
+        poster = body["poster_url"]
+        metadata["poster_url"] = poster.strip() or None if isinstance(poster, str) else poster
+    if error := validate_metadata(metadata, year=True):
+        return render_template("error.html", error=error), 400
     host = body.get("host_id")
     if host is not None and not isinstance(host, str):
         return render_template("error.html", error="Invalid host country"), 400
@@ -581,11 +587,11 @@ def _save_year_settings(cursor, year: int, body, is_form: bool):
                 "error.html", error="The contest cannot start: " + issue["message"],
                 lineup_issues=[issue],
             ), 400
-    submissions_open = flags.pop("submissions_open")
+    submissions_open = flags["submissions_open"]
     cursor.execute(
         """UPDATE year SET status = %s, submissions_open = %s, scoreboard_style = %s,
                   metadata = metadata || %s WHERE id = %s""",
-        (status, submissions_open, style, Jsonb(flags), year),
+        (status, submissions_open, style, Jsonb(metadata), year),
     )
     return None
 

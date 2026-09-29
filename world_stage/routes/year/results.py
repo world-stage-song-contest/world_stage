@@ -9,6 +9,7 @@ from ...utils import (
     render_template,
     with_auth,
 )
+from ...utils.show_metadata import get_show_poster
 from ...utils.voting import result_points
 from .common import bp, resolve_special
 
@@ -189,6 +190,7 @@ def special_results(short_name: str, show: str, user, permissions: UserPermissio
 
     return render_template(
         "year/summary.html",
+        recap_poster=get_show_poster(get_db().cursor(), show_data.id),
         hidden=reveal,
         qualifiers=qualifiers,
         sc_qualifiers=sc_qualifiers,
@@ -319,6 +321,7 @@ def results(year: int, show: str, user, permissions: UserPermissions):
 
     return render_template(
         "year/summary.html",
+        recap_poster=get_show_poster(get_db().cursor(), show_data.id),
         hidden=reveal,
         qualifiers=qualifiers,
         sc_qualifiers=sc_qualifiers,
