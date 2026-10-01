@@ -68,7 +68,10 @@ function sortTable(clickedEl, tableEl, columnIndex, direction) {
 function addTableListeners() {
     for (const table of document.querySelectorAll('table.sortable')) {
         const ths = table.querySelectorAll('th');
-        ths.forEach((th, i) => {
+        let columnIndex = 0;
+        ths.forEach((th) => {
+            const i = columnIndex;
+            columnIndex += th.colSpan;
             const div = document.createElement("div");
             div.innerHTML = th.innerHTML;
             th.innerHTML = '';

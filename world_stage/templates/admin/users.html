@@ -16,9 +16,8 @@
             <th>User ID</th>
             <th>Username</th>
             <th>Role</th>
-            <th>Is Approved</th>
-            <th>Approve</th>
-            <th>Unapprove</th>
+            <th colspan="2" scope="colgroup">Access</th>
+            <th colspan="2" scope="colgroup">Submissions</th>
         </tr>
     </thead>
     <tbody>
@@ -26,10 +25,15 @@
         <tr data-value="{{ user.id }}">
             <td>{{ user.id }}</td>
             <td>{{ user.username }}</td>
-            <td>{{ user.role }}</td>
-            <td>{{ 'Yes' if user.approved else 'No' }}</td>
-            <td><button onclick="modifyUser({{user.id}},'approve')">Approve</button></td>
-            <td><button onclick="modifyUser({{user.id}},'unapprove')">Unapprove</button></td>
+            <td>{% if user.role in ('admin', 'owner') %}<strong>{{ user.role }}</strong>{% else %}{{ user.role }}{% endif %}</td>
+            <td>{% if user.approved %}Yes{% else %}<strong>No</strong>{% endif %}</td>
+            <td>
+                <button onclick="modifyUser({{ user.id }}, '{{ 'unapprove' if user.approved else 'approve' }}')">{{ 'Revoke' if user.approved else 'Approve' }}</button>
+            </td>
+            <td>{% if user.submission_approved %}Yes{% else %}<strong>No</strong>{% endif %}</td>
+            <td>
+                <button onclick="modifyUser({{ user.id }}, '{{ 'unapprove_submissions' if user.submission_approved else 'approve_submissions' }}')">{{ 'Revoke' if user.submission_approved else 'Approve' }}</button>
+            </td>
         </tr>
         {% endfor %}
     </tbody>

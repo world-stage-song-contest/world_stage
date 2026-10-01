@@ -8,7 +8,8 @@ from ..db import get_db
 from .types import UserPermissions
 
 _PERMISSION_SELECT: LiteralString = """
-    SELECT account_role.name, account_role.can_edit, account_role.can_view_restricted"""
+    SELECT account_role.name, account_role.can_edit, account_role.can_view_restricted,
+           account.submission_approved"""
 
 
 def _permissions_from_row(row) -> UserPermissions:
@@ -18,6 +19,7 @@ def _permissions_from_row(row) -> UserPermissions:
         role=row["name"],
         can_edit=row["can_edit"],
         can_view_restricted=row["can_view_restricted"],
+        can_submit=row["submission_approved"],
     )
 
 
@@ -32,6 +34,7 @@ def get_user_id_from_session(session_id: str | None) -> tuple[int, str] | None:
         SELECT account.id, account.username FROM session
         JOIN account ON session.user_id = account.id
         WHERE session.session_id = %s AND session.expires_at > CURRENT_TIMESTAMP
+          AND account.approved
     """,
         (session_id,),
     )
@@ -54,6 +57,7 @@ def get_user_role_from_session(session_id: str | None) -> UserPermissions:
         JOIN account ON session.user_id = account.id
         JOIN account_role ON account.role = account_role.name
         WHERE session.session_id = %s AND session.expires_at > CURRENT_TIMESTAMP
+          AND account.approved
     """,
         (session_id,),
     )
@@ -71,7 +75,7 @@ def get_user_permissions(user_id: int | None) -> UserPermissions:
         + """
         FROM account
         JOIN account_role ON account.role = account_role.name
-        WHERE account.id = %s
+        WHERE account.id = %s AND account.approved
     """,
         (user_id,),
     )
@@ -89,11 +93,13 @@ def get_session_auth(session_id: str | None) -> tuple[tuple[int, str] | None, Us
     cursor.execute(
         """
         SELECT account.id, account.username,
-               account_role.name, account_role.can_edit, account_role.can_view_restricted
+               account_role.name, account_role.can_edit, account_role.can_view_restricted,
+               account.submission_approved
         FROM session
         JOIN account ON session.user_id = account.id
         JOIN account_role ON account.role = account_role.name
         WHERE session.session_id = %s AND session.expires_at > CURRENT_TIMESTAMP
+          AND account.approved
     """,
         (session_id,),
     )

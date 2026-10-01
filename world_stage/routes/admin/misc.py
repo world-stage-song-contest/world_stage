@@ -92,7 +92,7 @@ def users():
     cursor = db.cursor()
 
     cursor.execute("""
-        SELECT id, username, approved, role
+        SELECT id, username, approved, submission_approved, role
         FROM account
         ORDER BY id
     """)
@@ -129,10 +129,15 @@ def users_post():
         cursor.execute(
             """
             UPDATE account
-            SET approved = false
+            SET approved = false, submission_approved = false
             WHERE id = %s
         """,
             (user_id,),
+        )
+    elif action in {"approve_submissions", "unapprove_submissions"}:
+        cursor.execute(
+            "UPDATE account SET submission_approved = %s WHERE id = %s",
+            (action == "approve_submissions", user_id),
         )
     elif action == "annul_password":
         cursor.execute(

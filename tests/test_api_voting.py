@@ -93,8 +93,14 @@ def test_ballots_round_trip_and_materialize_points_for_any_valid_order(client, d
             min_size=0,
             max_size=30,
         ),
+        submission_approved=st.booleans(),
     )
-    def property_test(order, nickname):
+    def property_test(order, nickname, submission_approved):
+        db.execute(
+            "UPDATE account SET submission_approved = %s WHERE id = 2",
+            (submission_approved,),
+        )
+        db.commit()
         votes = [
             {"score": score, "song_id": song_id}
             for score, song_id in zip(scores, order, strict=True)

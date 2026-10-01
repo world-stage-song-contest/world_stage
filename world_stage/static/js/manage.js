@@ -192,7 +192,9 @@ async function deletePlaceholders(button) {
     }
 }
 
-const actionsWhitelist = ['approve', 'unapprove', 'annul_password'];
+const actionsWhitelist = [
+    'approve', 'unapprove', 'approve_submissions', 'unapprove_submissions', 'annul_password'
+];
 async function modifyUser(userId, action, extraData) {
     if (!actionsWhitelist.includes(action)) {
         setError('Invalid action specified.');

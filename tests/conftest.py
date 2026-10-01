@@ -226,10 +226,12 @@ def _seeded_db(_test_db):
 
         # Accounts – passwords are irrelevant; we authenticate via API tokens.
         cur.execute("""
-            INSERT INTO account (id, username, email, password, salt, approved, role)
-            VALUES (1, 'alice', 'alice@test', '\\x00', '\\x00', true, 'admin'),
-                   (2, 'bob',   'bob@test',   '\\x00', '\\x00', true, 'user'),
-                   (3, 'carol', 'carol@test', '\\x00', '\\x00', true, 'user')
+            INSERT INTO account (
+                id, username, email, password, salt, approved, submission_approved, role
+            )
+            VALUES (1, 'alice', 'alice@test', '\\x00', '\\x00', true, true, 'admin'),
+                   (2, 'bob',   'bob@test',   '\\x00', '\\x00', true, true, 'user'),
+                   (3, 'carol', 'carol@test', '\\x00', '\\x00', true, true, 'user')
             ON CONFLICT DO NOTHING
         """)
 
@@ -400,6 +402,7 @@ def _clean_songs(request):
             """
             UPDATE account
             SET approved = true,
+                submission_approved = true,
                 role = CASE WHEN id = 1 THEN 'admin' ELSE 'user' END
             WHERE id IN (1, 2, 3)
             """

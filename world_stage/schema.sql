@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS account (
     password bytea,
     salt bytea,
     approved boolean DEFAULT false,
+    submission_approved boolean NOT NULL DEFAULT false,
     role text DEFAULT 'user' REFERENCES account_role (name) ON UPDATE RESTRICT ON DELETE RESTRICT,
     settings jsonb NOT NULL DEFAULT '{}'::jsonb,
     CONSTRAINT account_settings_object_check CHECK (jsonb_typeof(settings) = 'object')

@@ -44,6 +44,7 @@ class User(Model):
     id: int
     username: str
     approved: bool
+    submission_approved: bool
     role: str
 
 

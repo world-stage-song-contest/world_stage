@@ -1221,6 +1221,9 @@ def get_song_by_country_entry(cc: str, year: str, entry_number: int):
 def create_song(auth: tuple):
     user_id, _username, permissions = auth
 
+    if not permissions.can_submit:
+        return err(ErrorID.FORBIDDEN, "Submission approval is required")
+
     data, _is_form = _get_request_data()
     if not data:
         return err(ErrorID.BAD_REQUEST, "Request body must be JSON or form-encoded")
@@ -1522,8 +1525,11 @@ def replace_song(id: int, auth: tuple):
         else:
             return err(ErrorID.FORBIDDEN, "You can only edit your own submissions")
 
-    # Claiming a placeholder is effectively a new submission; require the
-    # year to still be open.
+    if not permissions.can_submit and (
+        is_claim or (row["is_placeholder"] and not data.get("is_placeholder", False))
+    ):
+        return err(ErrorID.FORBIDDEN, "Submission approval is required")
+
     if is_claim:
         cursor.execute(
             "SELECT submissions_open FROM year WHERE id = %s", (row["year_id"],)
@@ -1735,6 +1741,14 @@ def update_song(id: int, auth: tuple):
     row = _fetch_song(cursor, id)
     if not row:
         return err(ErrorID.NOT_FOUND, f"Song {id} not found")
+
+    if (
+        not permissions.can_submit
+        and row["is_placeholder"]
+        and "is_placeholder" in data
+        and not data["is_placeholder"]
+    ):
+        return err(ErrorID.FORBIDDEN, "Submission approval is required")
 
     entry_code, entry_code_error = _parse_entry_code(data, permissions)
     if entry_code_error:

@@ -67,6 +67,7 @@ class UserPermissions:
     role: str = "none"
     can_edit: bool = False
     can_view_restricted: bool = False
+    can_submit: bool = False
 
     def __str__(self) -> str:
         return self.role
