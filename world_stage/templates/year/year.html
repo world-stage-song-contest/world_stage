@@ -47,9 +47,11 @@
     <p>Placeholders are highlighted in blue, accepted entries in green, and rejected entries in red.</p>
 </div>
 
-<div>
-    <input type="checkbox" id="hidesolid" onchange="hideNonPlaceholders(this)">
-    <label for="hidesolid">Only show placeholders</label>
+<div id="entry-category-filters">
+    {% for category, label in [('placeholder', 'Placeholders'), ('accepted', 'Approved'), ('rejected', 'Rejected'), ('other', 'Other')] %}
+    <input type="checkbox" id="show-{{ category }}" value="{{ category }}" onchange="toggleEntryCategory(this)" checked>
+    <label for="show-{{ category }}">{{ label }}</label>
+    {% endfor %}
 </div>
 <div>
     <strong><big>Competing entries: {{total}}, Placeholders: {{placeholders}}</big></strong>
@@ -133,6 +135,7 @@
             {% set verification_class = 'verification-rejected' %}
         {% endif %}
         <tr data-value="{{ loop.index }}"
+            data-entry-category="{{ 'placeholder' if song.placeholder else song.approval_status if song.approval_status in ['accepted', 'rejected'] else 'other' }}"
             class="{{ "placeholder" if song.placeholder else "finalised" }} {{ place_class }} {{ verification_class }}">
             {% if is_closed %}
             <td class="number year-result {{ place_class }}">{{ place or '' }}</td>
@@ -190,7 +193,7 @@
         </tr>
         {% else %}
         {% set nf = overview_row.national_final %}
-        <tr data-value="{{ loop.index }}" class="finalised">
+        <tr data-value="{{ loop.index }}" data-entry-category="other" class="finalised">
             {% if is_closed %}<td class="number year-result"></td>{% endif %}
             <td>
                 <a href="{{ url_for('country.country', code=nf.country_id.lower()) }}">
