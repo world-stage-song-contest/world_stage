@@ -434,23 +434,16 @@ def _timestamp_parameter(name):
 def _execute_unfiltered_changes_query(
     cursor, before_at, from_time_at, to_time_at, per_page
 ):
-    """Load a page after paginating narrow audit identifiers.
-
-    Expanding ``song_change`` computes JSON diffs for a revision and its
-    predecessor. Keep that work out of the full-history scan used to locate the
-    current page.
-    """
+    """Select the page before loading change details."""
     cursor.execute(
         """
-        WITH candidate_changes AS MATERIALIZED (
+        WITH data_changes AS NOT MATERIALIZED (
             SELECT 'd'::text AS source, data.id, data.created_at AS changed_at
             FROM song_data AS data
             WHERE (%s::timestamptz IS NULL OR data.created_at < %s::timestamptz)
               AND (%s::timestamptz IS NULL OR data.created_at >= %s::timestamptz)
               AND (%s::timestamptz IS NULL OR data.created_at <= %s::timestamptz)
-
-            UNION ALL
-
+        ), status_changes AS NOT MATERIALIZED (
             SELECT 's'::text AS source, status.id, status.created_at AS changed_at
             FROM song_status AS status
             JOIN LATERAL (
@@ -470,6 +463,18 @@ def _execute_unfiltered_changes_query(
               AND (%s::timestamptz IS NULL OR status.created_at < %s::timestamptz)
               AND (%s::timestamptz IS NULL OR status.created_at >= %s::timestamptz)
               AND (%s::timestamptz IS NULL OR status.created_at <= %s::timestamptz)
+        ), candidate_changes AS (
+            (
+                SELECT * FROM data_changes
+                ORDER BY changed_at DESC
+                FETCH FIRST %s ROWS WITH TIES
+            )
+            UNION ALL
+            (
+                SELECT * FROM status_changes
+                ORDER BY changed_at DESC
+                FETCH FIRST %s ROWS WITH TIES
+            )
         ), page_candidates AS MATERIALIZED (
             SELECT candidate.*
             FROM candidate_changes AS candidate
@@ -481,20 +486,15 @@ def _execute_unfiltered_changes_query(
         ), paging AS (
             SELECT EXISTS (
                 SELECT 1
-                FROM candidate_changes AS older
+                FROM data_changes AS older
+                CROSS JOIN page_boundary AS boundary
+                WHERE older.changed_at < boundary.changed_at
+                UNION ALL
+                SELECT 1
+                FROM status_changes AS older
                 CROSS JOIN page_boundary AS boundary
                 WHERE older.changed_at < boundary.changed_at
             ) AS has_older
-        ), artist_names AS MATERIALIZED (
-            SELECT credit.artist_credit_set_id,
-                   STRING_AGG(
-                       COALESCE(credit.join_phrase, '')
-                       || COALESCE(credit.stage_name, artist.full_name),
-                       '' ORDER BY credit.position
-                   ) AS name
-            FROM artist_credit AS credit
-            JOIN artist ON artist.id = credit.artist_id
-            GROUP BY credit.artist_credit_set_id
         ), page_changes AS MATERIALIZED (
             SELECT
                 candidate.source,
@@ -518,7 +518,13 @@ def _execute_unfiltered_changes_query(
                     ELSE ARRAY['modification']::text[]
                 END AS event_categories
             FROM page_candidates AS candidate
-            JOIN song_change AS change ON change.id = candidate.id
+            JOIN LATERAL (
+                SELECT change.*
+                FROM song_change AS change
+                WHERE change.id = candidate.id
+                -- Keep diff calculation inside each selected revision lookup.
+                OFFSET 0
+            ) AS change ON true
             WHERE candidate.source = 'd'
 
             UNION ALL
@@ -530,7 +536,7 @@ def _execute_unfiltered_changes_query(
                 status.created_at AS changed_at,
                 data.song_id,
                 data.title AS song_title,
-                artist_names.name AS song_artist,
+                artist_credit_name(data.artist_credit_set_id) AS song_artist,
                 data.country_id AS song_country_id,
                 data.year_id AS song_year_id,
                 JSONB_STRIP_NULLS(JSONB_BUILD_OBJECT(
@@ -570,8 +576,6 @@ def _execute_unfiltered_changes_query(
                 LIMIT 1
             ) AS previous ON true
             JOIN song_data AS data ON data.id = status.song_data_id
-            LEFT JOIN artist_names
-              ON artist_names.artist_credit_set_id = data.artist_credit_set_id
             WHERE candidate.source = 's'
         )
         SELECT page.*, account.username AS changed_by_username,
@@ -599,6 +603,8 @@ def _execute_unfiltered_changes_query(
             from_time_at,
             to_time_at,
             to_time_at,
+            per_page,
+            per_page,
             per_page,
         ),
     )

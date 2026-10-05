@@ -1,8 +1,12 @@
+import json
 import string
+from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
+from world_stage.routes.admin import changes as changes_module
 from world_stage.utils.song_revisions import create_song_revision, withdraw_song
 
 
@@ -171,5 +175,105 @@ def test_restoring_required_identity_after_withdrawal_starts_a_new_lifecycle(db)
             ]
             == title
         )
+
+    property_test()
+
+
+def test_audit_pages_preserve_events_and_timestamp_groups(
+    client, db, login, monkeypatch, isolated_example
+):
+    login(1)
+    song_id = _add_song(db)
+    origin = datetime(2026, 1, 1, tzinfo=UTC)
+    initial = db.execute(
+        """UPDATE song_data SET created_at = %s WHERE song_id = %s
+           RETURNING id, artist_credit_set_id""",
+        (origin - timedelta(seconds=2), song_id),
+    ).fetchone()
+    db.execute(
+        """INSERT INTO song_status (song_id, song_data_id, created_at)
+           VALUES (%s, %s, %s)""",
+        (song_id, initial["id"], origin - timedelta(seconds=1)),
+    )
+    monkeypatch.setattr(changes_module, "get_db", lambda: db)
+    def load_page(parameters):
+        response = client.get(
+            "/admin/changes", query_string=parameters, headers={"Accept": "application/json"}
+        )
+        assert response.status_code == 200
+        return response.get_json()
+
+    event = st.tuples(
+        st.integers(0, 5),
+        st.sampled_from(["data", "status"]),
+        st.booleans(),
+        st.booleans(),
+        st.booleans(),
+    )
+
+    @settings(max_examples=30, deadline=None)
+    @given(
+        events=st.one_of(st.lists(event, max_size=20), st.lists(event, min_size=30, max_size=80)),
+        lower=st.integers(0, 6),
+        upper=st.integers(0, 6),
+    )
+    def property_test(events, lower, upper):
+        with isolated_example():
+            expected = []
+            data_id = initial["id"]
+            previous_status = ("pending", False)
+            for index, (second, kind, accepted, placeholder, has_author) in enumerate(
+                sorted(events, key=lambda event: event[0])
+            ):
+                timestamp = origin + timedelta(seconds=second)
+                if kind == "data":
+                    data_id = db.execute(
+                        """INSERT INTO song_data (
+                               song_id, title, artist_credit_set_id, created_at, changed_by
+                           ) VALUES (%s, %s, %s, %s, 2) RETURNING id""",
+                        (song_id, f"Title {index}", initial["artist_credit_set_id"], timestamp),
+                    ).fetchone()["id"]
+                    expected.append((timestamp, data_id, "d"))
+                else:
+                    status = ("accepted" if accepted else "pending", placeholder)
+                    status_id = db.execute(
+                        """INSERT INTO song_status (
+                               song_id, song_data_id, approval_status,
+                               is_placeholder, changed_by, created_at
+                           ) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id""",
+                        (song_id, data_id, *status, 2 if has_author else None, timestamp),
+                    ).fetchone()["id"]
+                    if has_author and status != previous_status:
+                        expected.append((timestamp, status_id, "s"))
+                    previous_status = status
+
+            start = origin + timedelta(seconds=lower)
+            end = origin + timedelta(seconds=upper)
+            expected = sorted(
+                (event for event in expected if start <= event[0] <= end), reverse=True
+            )
+            parameters = {"from_time": start.isoformat(), "to_time": end.isoformat()}
+            remaining = expected
+            while True:
+                page = load_page(parameters)
+                rows = page["changes"]
+                boundary = remaining[min(24, len(remaining) - 1)][0] if remaining else None
+                expected_page = [event for event in remaining if event[0] >= boundary]
+                assert [
+                    (parsedate_to_datetime(row["changed_at"]), row["id"], row["source"])
+                    for row in rows
+                ] == expected_page
+                filtered = load_page({
+                    **parameters,
+                    "filters": json.dumps([{"field": "year_id", "to": 2025}]),
+                })
+                assert filtered["changes"] == rows
+                assert filtered["next_before"] == page["next_before"]
+                remaining = remaining[len(expected_page):]
+                if not remaining:
+                    assert page["next_before"] is None
+                    break
+                assert page["next_before"] == boundary.isoformat()
+                parameters["before"] = page["next_before"]
 
     property_test()
