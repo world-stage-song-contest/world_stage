@@ -1,6 +1,7 @@
 import contextlib
 import json
 import unicodedata
+from urllib.parse import urlsplit
 
 from flask import Blueprint, make_response, redirect, request, url_for
 from psycopg import sql
@@ -131,6 +132,7 @@ MUTABLE_TEXT_FIELDS = (
     "native_lyrics",
     "notes",
     "mod_notes",
+    "original_link",
     "sources",
 )
 
@@ -195,13 +197,25 @@ def _parse_entry_code(data: dict, permissions) -> tuple[str | None, tuple | None
     return entry_code, None
 
 
-def _mod_notes_error(data: dict, permissions) -> tuple | None:
-    if "mod_notes" not in data:
-        return None
-    if not permissions.can_moderate:
-        return err(ErrorID.FORBIDDEN, "Only moderators can set mod notes")
-    if data["mod_notes"] is not None and not isinstance(data["mod_notes"], str):
-        return err(ErrorID.BAD_REQUEST, "mod_notes must be text or null")
+def _moderator_fields_error(data: dict, permissions) -> tuple | None:
+    for field, label in (
+        ("mod_notes", "mod notes"),
+        ("original_link", "the original video link"),
+    ):
+        if field not in data:
+            continue
+        if not permissions.can_moderate:
+            return err(ErrorID.FORBIDDEN, f"Only moderators can set {label}")
+        if data[field] is not None and not isinstance(data[field], str):
+            return err(ErrorID.BAD_REQUEST, f"{field} must be text or null")
+    if link := _normalize_text(data.get("original_link")):
+        try:
+            url = urlsplit(link)
+            valid = url.scheme in {"http", "https"} and bool(url.hostname)
+        except ValueError:
+            valid = False
+        if not valid:
+            return err(ErrorID.BAD_REQUEST, "original_link must be an HTTP or HTTPS URL")
     return None
 
 
@@ -508,7 +522,10 @@ def _song_row_to_json(
         "romanized_lyrics": row["romanized_lyrics"],
         "native_lyrics": row["native_lyrics"],
         "notes": row["notes"],
-        **({"mod_notes": row["mod_notes"]} if can_moderate else {}),
+        **({
+            "mod_notes": row["mod_notes"],
+            "original_link": row["original_link"],
+        } if can_moderate else {}),
         "sources": row["sources"],
         "submitter_id": row["submitter_id"],
         "submitter_name": row.get("username"),
@@ -532,7 +549,7 @@ def _fetch_song(cursor, song_id: int) -> dict | None:
                song.snippet_start, song.snippet_end,
                song.snippet2_start, song.snippet2_end,
                song.translated_lyrics, song.romanized_lyrics, song.native_lyrics,
-               song.notes, data.mod_notes, song.sources,
+               song.notes, data.mod_notes, data.original_link, song.sources,
                song.submitter_id, account.username, song.entry_number,
                song.duration, song.song_data_id, song.approval_status,
                song.artist_credit_set_id,
@@ -596,6 +613,7 @@ _SONG_LIST_QUERY = sql.SQL(
         data.native_lyrics,
         data.notes,
         data.mod_notes,
+        data.original_link,
         data.sources,
         data.submitter_id,
         account.username,
@@ -1248,7 +1266,7 @@ def create_song(auth: tuple):
     data, _is_form = _get_request_data()
     if not data:
         return err(ErrorID.BAD_REQUEST, "Request body must be JSON or form-encoded")
-    if error := _mod_notes_error(data, permissions):
+    if error := _moderator_fields_error(data, permissions):
         return error
 
     # ── Required fields ──────────────────────────────────────────
@@ -1461,11 +1479,12 @@ def create_song(auth: tuple):
             video_link, duration,
             poster_link, vtt_link, snippet_start, snippet_end,
             snippet2_start, snippet2_end, translated_lyrics,
-            romanized_lyrics, native_lyrics, submitter_id, notes, mod_notes, sources,
+            romanized_lyrics, native_lyrics, submitter_id, notes, mod_notes,
+            original_link, sources,
             changed_by
         ) VALUES (
             %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
         )
         """,
         (
@@ -1478,7 +1497,7 @@ def create_song(auth: tuple):
             parse_seconds(text["snippet2_start"]), parse_seconds(text["snippet2_end"]),
             text["translated_lyrics"], text["romanized_lyrics"],
             text["native_lyrics"], submitter_id, text["notes"], text["mod_notes"],
-            text["sources"],
+            text["original_link"], text["sources"],
             user_id,
         ),
     )
@@ -1526,7 +1545,7 @@ def replace_song(id: int, auth: tuple):
     data, _is_form = _get_request_data()
     if not data:
         return err(ErrorID.BAD_REQUEST, "Request body must be JSON or form-encoded")
-    if error := _mod_notes_error(data, permissions):
+    if error := _moderator_fields_error(data, permissions):
         return error
 
     db = get_db()
@@ -1706,6 +1725,10 @@ def replace_song(id: int, auth: tuple):
         "native_lyrics": text["native_lyrics"],
         "notes": text["notes"],
         "mod_notes": text["mod_notes"] if "mod_notes" in data else row["mod_notes"],
+        "original_link": (
+            text["original_link"]
+            if "original_link" in data else row["original_link"]
+        ),
         "sources": text["sources"],
         "submitter_id": submitter_id,
     }
@@ -1768,7 +1791,7 @@ def update_song(id: int, auth: tuple):
     data, _is_form = _get_request_data()
     if not data:
         return err(ErrorID.BAD_REQUEST, "Request body must be JSON or form-encoded")
-    if error := _mod_notes_error(data, permissions):
+    if error := _moderator_fields_error(data, permissions):
         return error
 
     db = get_db()

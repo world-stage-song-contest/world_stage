@@ -455,6 +455,9 @@
     <div class="mod-notes-body">{{ mod_notes|safe }}</div>
 </div>
 {% endif %}
+{% if original_link %}
+<p><a href="{{ original_link }}">Original link</a></p>
+{% endif %}
 
 <script src="https://vjs.zencdn.net/8.23.3/video.min.js"></script>
 

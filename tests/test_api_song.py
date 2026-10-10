@@ -1,5 +1,6 @@
 import string
 import unicodedata
+from urllib.parse import quote
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -61,18 +62,25 @@ MOD_NOTES = st.one_of(
     SAFE_TEXT.map(lambda text: f"[b]{text}[/b]\n\nhttps://example.test/{text}\n" * 80),
 )
 
+VIDEO_LINKS = st.builds(
+    lambda scheme, path: f"{scheme}://example.test/{quote(path)}?v=1&start=20",
+    st.sampled_from(["http", "https"]),
+    SAFE_TEXT,
+)
 
-def test_mod_notes_round_trip_and_survive_unrelated_edits(
+
+def test_moderator_fields_round_trip_and_survive_unrelated_edits(
     client, db, alice_headers, bob_headers, carol_headers
 ):
     @settings(max_examples=18, deadline=None)
     @given(
         notes=MOD_NOTES,
+        original_link=st.one_of(st.none(), st.just(""), VIDEO_LINKS),
         role=st.sampled_from(["editor", "admin", "owner"]),
         method=st.sampled_from(["post", "patch", "put"]),
         encoding=st.sampled_from(["json", "form"]),
     )
-    def property_test(notes, role, method, encoding):
+    def property_test(notes, original_link, role, method, encoding):
         db.execute("UPDATE account SET role = %s WHERE id = 3", (role,))
         db.commit()
         payload = {
@@ -84,6 +92,7 @@ def test_mod_notes_round_trip_and_survive_unrelated_edits(
             "languages": [20],
             "submitter_id": 2,
             "mod_notes": notes,
+            "original_link": original_link,
         }
         song_id = None
         if method != "post":
@@ -92,6 +101,7 @@ def test_mod_notes_round_trip_and_survive_unrelated_edits(
         if encoding == "form":
             payload["language"] = payload.pop("languages")
             payload["mod_notes"] = notes or ""
+            payload["original_link"] = original_link or ""
             response = client.open(
                 path,
                 method=method.upper(),
@@ -104,31 +114,39 @@ def test_mod_notes_round_trip_and_survive_unrelated_edits(
         song_id = _result(response)["id"]
         expected = unicodedata.normalize("NFC", notes.strip()).replace("\r", "") if notes else None
         expected = expected or None
+        expected_fields = {"mod_notes": expected, "original_link": original_link or None}
         try:
-            assert _result(response)["mod_notes"] == expected
+            for field, value in expected_fields.items():
+                assert _result(response)[field] == value
             for edit in (
                 lambda: client.patch(
-                    f"/api/song/{song_id}", json={"notes": "Footnote"}, headers=bob_headers
+                    f"/api/song/{song_id}",
+                    json={"video_link": "https://example.test/replacement.mp4"},
+                    headers=bob_headers,
                 ),
                 lambda: _put_song(client, bob_headers, song_id),
             ):
                 changed = edit()
                 assert changed.status_code == 200
-                assert "mod_notes" not in _result(changed)
+                assert expected_fields.keys().isdisjoint(_result(changed))
                 loaded = _result(client.get(f"/api/song/{song_id}", headers=carol_headers))
-                assert loaded["mod_notes"] == expected
+                for field, value in expected_fields.items():
+                    assert loaded[field] == value
             cleared = client.patch(
-                f"/api/song/{song_id}", json={"mod_notes": None}, headers=carol_headers
+                f"/api/song/{song_id}",
+                json=dict.fromkeys(expected_fields),
+                headers=carol_headers,
             )
             assert cleared.status_code == 200
-            assert _result(cleared)["mod_notes"] is None
+            for field in expected_fields:
+                assert _result(cleared)[field] is None
         finally:
             _delete_if_current(client, alice_headers, song_id)
 
     property_test()
 
 
-def test_mod_notes_are_private_to_moderators(client, db, login, alice_headers):
+def test_moderator_fields_are_private_to_moderators(client, db, login, alice_headers):
     db.execute("UPDATE account SET role = 'editor' WHERE id = 3")
     db.execute(
         """INSERT INTO year (id, status, special_name, special_short_name, submissions_open)
@@ -143,10 +161,17 @@ def test_mod_notes_are_private_to_moderators(client, db, login, alice_headers):
         method=st.sampled_from(["post", "patch", "put"]),
         year=st.sampled_from([2025, -823]),
         notes=SAFE_TEXT,
+        field=st.sampled_from(["mod_notes", "original_link"]),
     )
-    def property_test(actor, method, year, notes):
+    def property_test(actor, method, year, notes, field):
         client.delete_cookie("session")
-        created = _create_song(client, alice_headers, year=year, mod_notes=notes, submitter_id=2)
+        private_fields = {
+            "mod_notes": notes.strip(),
+            "original_link": f"https://example.test/{quote(notes)}",
+        }
+        created = _create_song(
+            client, alice_headers, year=year, submitter_id=2, **private_fields
+        )
         assert created.status_code == 201
         song = _result(created)
         song_id = song["id"]
@@ -169,19 +194,24 @@ def test_mod_notes_are_private_to_moderators(client, db, login, alice_headers):
                 data = body.get("result", body)
                 if isinstance(data, list):
                     data = next(row for row in data if row["id"] == song_id)
-                assert ("mod_notes" in data) == can_moderate
-                if can_moderate:
-                    assert data["mod_notes"] == notes.strip()
+                for name, value in private_fields.items():
+                    assert (name in data) == can_moderate
+                    if can_moderate:
+                        assert data[name] == value
             response = client.get(
                 f"/country/us/{token}/{song['entry_number']}",
                 headers={"Accept": "application/json"},
             )
             assert response.status_code == 200
             body = response.get_json()
-            assert ("mod_notes" in body) == can_moderate
-            assert "mod_notes" not in body["song"]
+            for name in private_fields:
+                assert (name in body) == can_moderate
+                assert name not in body["song"]
+            if can_moderate:
+                assert body["original_link"] == private_fields["original_link"]
 
-            payload = {"mod_notes": "Changed " + notes}
+            changed_value = private_fields[field] + "changed"
+            payload = {field: changed_value}
             if method != "patch":
                 payload.update(
                     year=year,
@@ -202,12 +232,58 @@ def test_mod_notes_are_private_to_moderators(client, db, login, alice_headers):
             if can_moderate and method == "post":
                 _delete_if_current(client, alice_headers, _result(response)["id"])
             loaded = _result(client.get(f"/api/song/{song_id}", headers=alice_headers))
-            expected_notes = (
-                ("Changed " + notes).strip() if can_moderate and method != "post" else notes.strip()
-            )
-            assert loaded["mod_notes"] == expected_notes
+            if can_moderate and method != "post":
+                private_fields[field] = changed_value
+            for name, value in private_fields.items():
+                assert loaded[name] == value
         finally:
             client.delete_cookie("session")
+            _delete_if_current(client, alice_headers, song_id)
+
+    property_test()
+
+
+def test_original_link_rejects_non_web_urls(client, alice_headers):
+    @settings(max_examples=18, deadline=None)
+    @given(
+        link=st.one_of(
+            st.integers(),
+            st.booleans(),
+            st.builds(
+                lambda scheme, value: f"{scheme}:{value}",
+                st.sampled_from(["javascript", "data", "file", "ftp"]),
+                SAFE_TEXT,
+            ),
+            SAFE_TEXT.map(lambda value: f"/{quote(value)}"),
+        ),
+        method=st.sampled_from(["post", "patch", "put"]),
+    )
+    def property_test(link, method):
+        created = _create_song(client, alice_headers)
+        assert created.status_code == 201
+        song_id = _result(created)["id"]
+        try:
+            path = "/api/song" if method == "post" else f"/api/song/{song_id}"
+            payload = {"original_link": link}
+            if method != "patch":
+                payload.update(
+                    year=2025,
+                    country="US",
+                    title="Test Song",
+                    artist="Test Artist",
+                    sources="https://example.test/source",
+                    languages=[20],
+                )
+            response = client.open(
+                path,
+                method=method.upper(),
+                json=payload,
+                headers=alice_headers,
+            )
+            assert response.status_code == 400
+            loaded = _result(client.get(f"/api/song/{song_id}", headers=alice_headers))
+            assert loaded["original_link"] is None
+        finally:
             _delete_if_current(client, alice_headers, song_id)
 
     property_test()

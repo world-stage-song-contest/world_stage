@@ -216,6 +216,9 @@
         {% if can_moderate %}
         <label for="mod_notes">Mod notes</label>
         <textarea id="mod_notes" name="mod_notes" rows="5" cols="50">{{ data.mod_notes or '' }}</textarea>
+        <label for="original_link">Original link</label>
+        <input type="url" id="original_link" name="original_link"
+               value="{{ data.original_link or '' }}">
         {% endif %}
     </fieldset>
 

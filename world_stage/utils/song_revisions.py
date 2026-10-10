@@ -28,6 +28,7 @@ SONG_DATA_FIELDS = (
     "time_signature_set_id",
     "notes",
     "mod_notes",
+    "original_link",
     "sources",
     "poster_link",
     "vtt_link",

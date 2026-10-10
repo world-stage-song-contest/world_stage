@@ -1072,6 +1072,8 @@ def get_country_data(year: int, country: str, permissions: UserPermissions):
                    translated_lyrics,
                    romanized_lyrics, native_lyrics, notes, submitter_id,
                    (SELECT mod_notes FROM song_data WHERE id = song.song_data_id) AS mod_notes,
+                   (SELECT original_link FROM song_data
+                    WHERE id = song.song_data_id) AS original_link,
                    sources, entry_number, entry_code
             FROM current_song AS song
             WHERE year_id = %s AND country_id = %s AND entry_number = %s
@@ -1090,6 +1092,8 @@ def get_country_data(year: int, country: str, permissions: UserPermissions):
                        translated_lyrics,
                        romanized_lyrics, native_lyrics, notes, submitter_id,
                        (SELECT mod_notes FROM song_data WHERE id = song.song_data_id) AS mod_notes,
+                       (SELECT original_link FROM song_data
+                        WHERE id = song.song_data_id) AS original_link,
                        sources, entry_number, entry_code
                 FROM current_song AS song
                 WHERE year_id = %s AND country_id = %s AND submitter_id = %s
@@ -1108,6 +1112,8 @@ def get_country_data(year: int, country: str, permissions: UserPermissions):
                    translated_lyrics,
                    romanized_lyrics, native_lyrics, notes, submitter_id,
                    (SELECT mod_notes FROM song_data WHERE id = song.song_data_id) AS mod_notes,
+                   (SELECT original_link FROM song_data
+                    WHERE id = song.song_data_id) AS original_link,
                    sources, entry_number, entry_code
             FROM current_song AS song
             WHERE year_id = %s AND country_id = %s
@@ -1236,7 +1242,10 @@ def get_country_data(year: int, country: str, permissions: UserPermissions):
         "romanized_lyrics": row["romanized_lyrics"],
         "native_lyrics": row["native_lyrics"],
         "notes": row["notes"],
-        **({"mod_notes": row["mod_notes"]} if permissions.can_moderate else {}),
+        **({
+            "mod_notes": row["mod_notes"],
+            "original_link": row["original_link"],
+        } if permissions.can_moderate else {}),
         "sources": row["sources"],
         "user_id": row["submitter_id"] or 0,
         "languages": languages,

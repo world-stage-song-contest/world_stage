@@ -160,6 +160,10 @@ function collectFormData() {
     if (modNotes) {
         data.mod_notes = modNotes.value || null;
     }
+    const originalVideoLink = document.getElementById('original_link');
+    if (originalVideoLink) {
+        data.original_link = originalVideoLink.value || null;
+    }
     if (entryCode) {
         data.entry_code = entryCode.value || null;
     }
