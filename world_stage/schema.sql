@@ -413,6 +413,7 @@ CREATE TABLE IF NOT EXISTS song_data (
     title_language_id bigint,
     native_language_id bigint,
     notes text,
+    mod_notes text,
     sources text,
     changed_by bigint DEFAULT NULLIF(
         current_setting('app.current_user_id', true), ''

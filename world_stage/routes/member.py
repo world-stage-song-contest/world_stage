@@ -967,6 +967,7 @@ def submit(user: tuple[int, str], permissions: UserPermissions):
         country=country,
         entry_number=entry_number,
         elevated=permissions.can_edit,
+        can_moderate=permissions.can_moderate,
         years=get_years_grouped(),
         languages=get_languages(),
         genre_options=get_genre_options(),
@@ -1043,7 +1044,8 @@ def get_countries_for_year(year: int):
 
 
 @bp.get("/submit/<int(signed=True):year>/<country>")
-def get_country_data(year: int, country: str):
+@with_permissions
+def get_country_data(year: int, country: str, permissions: UserPermissions):
     canonical = resolve_country_code(country.upper())
     if canonical and canonical.lower() != country.lower():
         return redirect(
@@ -1069,6 +1071,7 @@ def get_country_data(year: int, country: str):
                    vtt_link, snippet_start, snippet_end, snippet2_start, snippet2_end,
                    translated_lyrics,
                    romanized_lyrics, native_lyrics, notes, submitter_id,
+                   (SELECT mod_notes FROM song_data WHERE id = song.song_data_id) AS mod_notes,
                    sources, entry_number, entry_code
             FROM current_song AS song
             WHERE year_id = %s AND country_id = %s AND entry_number = %s
@@ -1086,6 +1089,7 @@ def get_country_data(year: int, country: str):
                        vtt_link, snippet_start, snippet_end, snippet2_start, snippet2_end,
                        translated_lyrics,
                        romanized_lyrics, native_lyrics, notes, submitter_id,
+                       (SELECT mod_notes FROM song_data WHERE id = song.song_data_id) AS mod_notes,
                        sources, entry_number, entry_code
                 FROM current_song AS song
                 WHERE year_id = %s AND country_id = %s AND submitter_id = %s
@@ -1103,6 +1107,7 @@ def get_country_data(year: int, country: str):
                    vtt_link, snippet_start, snippet_end, snippet2_start, snippet2_end,
                    translated_lyrics,
                    romanized_lyrics, native_lyrics, notes, submitter_id,
+                   (SELECT mod_notes FROM song_data WHERE id = song.song_data_id) AS mod_notes,
                    sources, entry_number, entry_code
             FROM current_song AS song
             WHERE year_id = %s AND country_id = %s
@@ -1231,6 +1236,7 @@ def get_country_data(year: int, country: str):
         "romanized_lyrics": row["romanized_lyrics"],
         "native_lyrics": row["native_lyrics"],
         "notes": row["notes"],
+        **({"mod_notes": row["mod_notes"]} if permissions.can_moderate else {}),
         "sources": row["sources"],
         "user_id": row["submitter_id"] or 0,
         "languages": languages,

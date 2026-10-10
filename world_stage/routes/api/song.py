@@ -16,6 +16,7 @@ from world_stage.utils import (
     ErrorID,
     err,
     format_seconds,
+    get_api_auth,
     parse_seconds,
     require_api_auth,
     resolve_country_code,
@@ -129,6 +130,7 @@ MUTABLE_TEXT_FIELDS = (
     "romanized_lyrics",
     "native_lyrics",
     "notes",
+    "mod_notes",
     "sources",
 )
 
@@ -191,6 +193,16 @@ def _parse_entry_code(data: dict, permissions) -> tuple[str | None, tuple | None
             f"entry_code must be at most {MAX_ENTRY_CODE_LENGTH} characters",
         )
     return entry_code, None
+
+
+def _mod_notes_error(data: dict, permissions) -> tuple | None:
+    if "mod_notes" not in data:
+        return None
+    if not permissions.can_moderate:
+        return err(ErrorID.FORBIDDEN, "Only moderators can set mod notes")
+    if data["mod_notes"] is not None and not isinstance(data["mod_notes"], str):
+        return err(ErrorID.BAD_REQUEST, "mod_notes must be text or null")
+    return None
 
 
 def _parse_request_artists(data: dict) -> tuple[list[dict] | None, str | None]:
@@ -456,6 +468,8 @@ def _song_row_to_json(
     time_signatures: list[dict] | None = None,
     subgenres: list[dict] | None = None,
     artists: list[dict] | None = None,
+    *,
+    can_moderate: bool = False,
 ) -> dict:
     """Turn a DB row + language list into the API response body."""
     artist_items = artists if artists is not None else row.get("artists", [])
@@ -494,6 +508,7 @@ def _song_row_to_json(
         "romanized_lyrics": row["romanized_lyrics"],
         "native_lyrics": row["native_lyrics"],
         "notes": row["notes"],
+        **({"mod_notes": row["mod_notes"]} if can_moderate else {}),
         "sources": row["sources"],
         "submitter_id": row["submitter_id"],
         "submitter_name": row.get("username"),
@@ -517,12 +532,13 @@ def _fetch_song(cursor, song_id: int) -> dict | None:
                song.snippet_start, song.snippet_end,
                song.snippet2_start, song.snippet2_end,
                song.translated_lyrics, song.romanized_lyrics, song.native_lyrics,
-               song.notes, song.sources,
+               song.notes, data.mod_notes, song.sources,
                song.submitter_id, account.username, song.entry_number,
                song.duration, song.song_data_id, song.approval_status,
                song.artist_credit_set_id,
                year.special_short_name
         FROM current_song AS song
+        JOIN song_data AS data ON data.id = song.song_data_id
         JOIN country ON song.country_id = country.id
         LEFT JOIN year ON year.id = song.year_id
         LEFT JOIN account ON song.submitter_id = account.id
@@ -579,6 +595,7 @@ _SONG_LIST_QUERY = sql.SQL(
         data.romanized_lyrics,
         data.native_lyrics,
         data.notes,
+        data.mod_notes,
         data.sources,
         data.submitter_id,
         account.username,
@@ -716,6 +733,7 @@ def _fetch_country_year_song_list(
 
 
 def _song_list_rows_to_json(rows: list[dict]) -> list[dict]:
+    auth = get_api_auth()
     return [
         _song_row_to_json(
             row,
@@ -723,6 +741,7 @@ def _song_list_rows_to_json(rows: list[dict]) -> list[dict]:
             row["key_signatures"],
             row["time_signatures"],
             row["subgenres"],
+            can_moderate=bool(auth and auth[2].can_moderate),
         )
         for row in rows
     ]
@@ -1114,6 +1133,7 @@ def _regular_submission_limit_error(
 
 @bp.get("/<int:id>")
 def get_song(id: int):
+    auth = get_api_auth()
     db = get_db()
     cursor = db.cursor()
 
@@ -1128,7 +1148,8 @@ def get_song(id: int):
     artists = _fetch_song_artists(cursor, id)
     return resp(
         _song_row_to_json(
-            row, languages, key_signatures, time_signatures, subgenres, artists
+            row, languages, key_signatures, time_signatures, subgenres, artists,
+            can_moderate=bool(auth and auth[2].can_moderate),
         )
     )
 
@@ -1227,6 +1248,8 @@ def create_song(auth: tuple):
     data, _is_form = _get_request_data()
     if not data:
         return err(ErrorID.BAD_REQUEST, "Request body must be JSON or form-encoded")
+    if error := _mod_notes_error(data, permissions):
+        return error
 
     # ── Required fields ──────────────────────────────────────────
     year = data.get("year")
@@ -1438,11 +1461,11 @@ def create_song(auth: tuple):
             video_link, duration,
             poster_link, vtt_link, snippet_start, snippet_end,
             snippet2_start, snippet2_end, translated_lyrics,
-            romanized_lyrics, native_lyrics, submitter_id, notes, sources,
+            romanized_lyrics, native_lyrics, submitter_id, notes, mod_notes, sources,
             changed_by
         ) VALUES (
             %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
         )
         """,
         (
@@ -1454,7 +1477,8 @@ def create_song(auth: tuple):
             parse_seconds(text["snippet_start"]), parse_seconds(text["snippet_end"]),
             parse_seconds(text["snippet2_start"]), parse_seconds(text["snippet2_end"]),
             text["translated_lyrics"], text["romanized_lyrics"],
-            text["native_lyrics"], submitter_id, text["notes"], text["sources"],
+            text["native_lyrics"], submitter_id, text["notes"], text["mod_notes"],
+            text["sources"],
             user_id,
         ),
     )
@@ -1480,7 +1504,12 @@ def create_song(auth: tuple):
     ts = _fetch_song_time_signatures(cursor, song_id)
     sg = _fetch_song_subgenres(cursor, song_id)
     artists = _fetch_song_artists(cursor, song_id)
-    body, code = resp(_song_row_to_json(row, languages, ks, ts, sg, artists), 201)
+    body, code = resp(
+        _song_row_to_json(
+            row, languages, ks, ts, sg, artists, can_moderate=permissions.can_moderate
+        ),
+        201,
+    )
     response = make_response(body, code)
     response.headers["Location"] = url_for("api.song.get_song", id=song_id)
     return response
@@ -1497,6 +1526,8 @@ def replace_song(id: int, auth: tuple):
     data, _is_form = _get_request_data()
     if not data:
         return err(ErrorID.BAD_REQUEST, "Request body must be JSON or form-encoded")
+    if error := _mod_notes_error(data, permissions):
+        return error
 
     db = get_db()
     cursor = db.cursor()
@@ -1674,6 +1705,7 @@ def replace_song(id: int, auth: tuple):
         "romanized_lyrics": text["romanized_lyrics"],
         "native_lyrics": text["native_lyrics"],
         "notes": text["notes"],
+        "mod_notes": text["mod_notes"] if "mod_notes" in data else row["mod_notes"],
         "sources": text["sources"],
         "submitter_id": submitter_id,
     }
@@ -1720,7 +1752,9 @@ def replace_song(id: int, auth: tuple):
     ts = _fetch_song_time_signatures(cursor, id)
     sg = _fetch_song_subgenres(cursor, id)
     artists = _fetch_song_artists(cursor, id)
-    return resp(_song_row_to_json(updated, langs, ks, ts, sg, artists))
+    return resp(_song_row_to_json(
+        updated, langs, ks, ts, sg, artists, can_moderate=permissions.can_moderate
+    ))
 
 
 # ── PATCH /api/song/<id> ─────────────────────────────────────────────
@@ -1734,6 +1768,8 @@ def update_song(id: int, auth: tuple):
     data, _is_form = _get_request_data()
     if not data:
         return err(ErrorID.BAD_REQUEST, "Request body must be JSON or form-encoded")
+    if error := _mod_notes_error(data, permissions):
+        return error
 
     db = get_db()
     cursor = db.cursor()
@@ -2004,7 +2040,9 @@ def update_song(id: int, auth: tuple):
     ts = _fetch_song_time_signatures(cursor, id)
     sg = _fetch_song_subgenres(cursor, id)
     artists = _fetch_song_artists(cursor, id)
-    return resp(_song_row_to_json(updated, langs, ks, ts, sg, artists))
+    return resp(_song_row_to_json(
+        updated, langs, ks, ts, sg, artists, can_moderate=permissions.can_moderate
+    ))
 
 
 # ── DELETE /api/song/<id> ─────────────────────────────────────────────

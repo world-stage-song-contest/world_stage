@@ -156,6 +156,10 @@ function collectFormData() {
     // for edits) rather than forcing submitter_id to null.
     const forceSubmitter = document.getElementById('force_submitter');
     const entryCode = document.getElementById('entry_code');
+    const modNotes = document.getElementById('mod_notes');
+    if (modNotes) {
+        data.mod_notes = modNotes.value || null;
+    }
     if (entryCode) {
         data.entry_code = entryCode.value || null;
     }

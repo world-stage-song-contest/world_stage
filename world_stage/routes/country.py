@@ -32,6 +32,19 @@ from .member import playlists_for_user
 bp = Blueprint("country", __name__, url_prefix="/country")
 
 
+def _mod_notes_context(song_id: int, permissions: UserPermissions) -> dict:
+    if not permissions.can_moderate:
+        return {}
+    row = get_db().execute(
+        """SELECT data.mod_notes FROM song_data AS data
+           JOIN current_song AS song ON song.song_data_id = data.id
+           WHERE song.id = %s""",
+        (song_id,),
+    ).fetchone()
+    notes = row["mod_notes"] if row else None
+    return {"mod_notes": get_markdown_parser(autolink=True).renderInline(notes or "")}
+
+
 def _editable_national_final_id(song_id: int, user_id: int | None) -> int | None:
     if user_id is None:
         return None
@@ -584,6 +597,7 @@ def details(
         can_edit=can_edit,
         editable_national_final_id=editable_national_final_id,
         can_update_duration=permissions.can_edit,
+        **_mod_notes_context(song.id, permissions),
         notes=notes,
         song_results=song_results,
         revote_results=revote_results,
@@ -694,6 +708,7 @@ def _render_song_details(
         can_edit=can_edit,
         editable_national_final_id=editable_national_final_id,
         can_update_duration=permissions.can_edit,
+        **_mod_notes_context(song.id, permissions),
         notes=notes,
         song_results=song_results,
         revote_results=revote_results,

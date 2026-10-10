@@ -34,6 +34,11 @@ div.source-links {
     tab-size: 4;
 }
 
+.mod-notes-body {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 .footnote-link {
     position: relative;
 }

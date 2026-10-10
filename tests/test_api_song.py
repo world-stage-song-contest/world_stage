@@ -1,4 +1,5 @@
 import string
+import unicodedata
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -49,6 +50,167 @@ SAFE_TEXT = st.text(
     min_size=1,
     max_size=35,
 ).filter(lambda value: bool(value.strip()))
+
+
+MOD_NOTES = st.one_of(
+    st.none(),
+    st.text(
+        alphabet=st.characters(blacklist_categories=("Cs",), blacklist_characters="\x00"),
+        max_size=200,
+    ),
+    SAFE_TEXT.map(lambda text: f"[b]{text}[/b]\n\nhttps://example.test/{text}\n" * 80),
+)
+
+
+def test_mod_notes_round_trip_and_survive_unrelated_edits(
+    client, db, alice_headers, bob_headers, carol_headers
+):
+    @settings(max_examples=18, deadline=None)
+    @given(
+        notes=MOD_NOTES,
+        role=st.sampled_from(["editor", "admin", "owner"]),
+        method=st.sampled_from(["post", "patch", "put"]),
+        encoding=st.sampled_from(["json", "form"]),
+    )
+    def property_test(notes, role, method, encoding):
+        db.execute("UPDATE account SET role = %s WHERE id = 3", (role,))
+        db.commit()
+        payload = {
+            "year": 2025,
+            "country": "FR",
+            "title": "Test Song",
+            "artist": "Test Artist",
+            "sources": "https://example.test/source",
+            "languages": [20],
+            "submitter_id": 2,
+            "mod_notes": notes,
+        }
+        song_id = None
+        if method != "post":
+            song_id = _result(_create_song(client, bob_headers, country="FR"))["id"]
+        path = "/api/song" if method == "post" else f"/api/song/{song_id}"
+        if encoding == "form":
+            payload["language"] = payload.pop("languages")
+            payload["mod_notes"] = notes or ""
+            response = client.open(
+                path,
+                method=method.upper(),
+                data=payload,
+                headers={"Authorization": "Bearer token-carol"},
+            )
+        else:
+            response = client.open(path, method=method.upper(), json=payload, headers=carol_headers)
+        assert response.status_code == (201 if method == "post" else 200)
+        song_id = _result(response)["id"]
+        expected = unicodedata.normalize("NFC", notes.strip()).replace("\r", "") if notes else None
+        expected = expected or None
+        try:
+            assert _result(response)["mod_notes"] == expected
+            for edit in (
+                lambda: client.patch(
+                    f"/api/song/{song_id}", json={"notes": "Footnote"}, headers=bob_headers
+                ),
+                lambda: _put_song(client, bob_headers, song_id),
+            ):
+                changed = edit()
+                assert changed.status_code == 200
+                assert "mod_notes" not in _result(changed)
+                loaded = _result(client.get(f"/api/song/{song_id}", headers=carol_headers))
+                assert loaded["mod_notes"] == expected
+            cleared = client.patch(
+                f"/api/song/{song_id}", json={"mod_notes": None}, headers=carol_headers
+            )
+            assert cleared.status_code == 200
+            assert _result(cleared)["mod_notes"] is None
+        finally:
+            _delete_if_current(client, alice_headers, song_id)
+
+    property_test()
+
+
+def test_mod_notes_are_private_to_moderators(client, db, login, alice_headers):
+    db.execute("UPDATE account SET role = 'editor' WHERE id = 3")
+    db.execute(
+        """INSERT INTO year (id, status, special_name, special_short_name, submissions_open)
+           VALUES (-823, 'open', 'Mod notes test', 'mod-notes-test', true)
+           ON CONFLICT DO NOTHING"""
+    )
+    db.commit()
+
+    @settings(max_examples=24, deadline=None)
+    @given(
+        actor=st.sampled_from([None, 1, 2, 3]),
+        method=st.sampled_from(["post", "patch", "put"]),
+        year=st.sampled_from([2025, -823]),
+        notes=SAFE_TEXT,
+    )
+    def property_test(actor, method, year, notes):
+        client.delete_cookie("session")
+        created = _create_song(client, alice_headers, year=year, mod_notes=notes, submitter_id=2)
+        assert created.status_code == 201
+        song = _result(created)
+        song_id = song["id"]
+        token = "2025" if year == 2025 else "mod-notes-test"
+        can_moderate = actor in {1, 3}
+        if actor is not None:
+            login(actor)
+        try:
+            for path in (
+                f"/api/song/{song_id}",
+                f"/api/song/us/{token}",
+                f"/api/song/us/{token}/{song['entry_number']}",
+                "/api/country/us/songs",
+                *(["/api/year/2025/songs"] if year == 2025 else []),
+                f"/member/submit/{year}/us?entry_number={song['entry_number']}",
+            ):
+                response = client.get(path)
+                assert response.status_code == 200
+                body = response.get_json()
+                data = body.get("result", body)
+                if isinstance(data, list):
+                    data = next(row for row in data if row["id"] == song_id)
+                assert ("mod_notes" in data) == can_moderate
+                if can_moderate:
+                    assert data["mod_notes"] == notes.strip()
+            response = client.get(
+                f"/country/us/{token}/{song['entry_number']}",
+                headers={"Accept": "application/json"},
+            )
+            assert response.status_code == 200
+            body = response.get_json()
+            assert ("mod_notes" in body) == can_moderate
+            assert "mod_notes" not in body["song"]
+
+            payload = {"mod_notes": "Changed " + notes}
+            if method != "patch":
+                payload.update(
+                    year=year,
+                    country="US",
+                    title="Test Song",
+                    artist="Test Artist",
+                    sources="source",
+                    languages=[20],
+                )
+            path = "/api/song" if method == "post" else f"/api/song/{song_id}"
+            response = client.open(path, method=method.upper(), json=payload)
+            expected = (
+                (201 if method == "post" else 200)
+                if can_moderate
+                else (401 if actor is None else 403)
+            )
+            assert response.status_code == expected
+            if can_moderate and method == "post":
+                _delete_if_current(client, alice_headers, _result(response)["id"])
+            loaded = _result(client.get(f"/api/song/{song_id}", headers=alice_headers))
+            expected_notes = (
+                ("Changed " + notes).strip() if can_moderate and method != "post" else notes.strip()
+            )
+            assert loaded["mod_notes"] == expected_notes
+        finally:
+            client.delete_cookie("session")
+            _delete_if_current(client, alice_headers, song_id)
+
+    property_test()
 
 
 def test_song_crud_round_trip_preserves_generated_catalog_values(

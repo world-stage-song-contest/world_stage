@@ -213,6 +213,10 @@
             </div>
         </div>
         <div id="placeholder-requirement-message" class="span-fieldset banner compact hidden" role="status"></div>
+        {% if can_moderate %}
+        <label for="mod_notes">Mod notes</label>
+        <textarea id="mod_notes" name="mod_notes" rows="5" cols="50">{{ data.mod_notes or '' }}</textarea>
+        {% endif %}
     </fieldset>
 
     {% if elevated %}
