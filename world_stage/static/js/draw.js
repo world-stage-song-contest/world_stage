@@ -266,6 +266,11 @@ function drawShows() {
     }
 }
 
+function drawAllAndReveal() {
+    drawShows();
+    document.querySelectorAll('.transparent').forEach(e => e.classList.remove('transparent'));
+}
+
 /**
  * @param {HTMLElement} element
  */

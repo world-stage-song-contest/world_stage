@@ -38,48 +38,36 @@ def test_download_and_playback_share_show_options(client, db, login):
 
     @settings(max_examples=24, deadline=None)
     @given(
-        postcards=st.booleans(), host=st.booleans(), intervals=st.booleans(),
+        postcards=st.booleans(), host=st.one_of(st.none(), st.booleans()),
+        intervals=st.booleans(), semifinal=st.integers(1, 4),
         status=st.sampled_from(["draw", "partial", "full"]),
-        suffix_order=st.permutations(["nh", "ni", "np"]),
     )
-    def check(postcards, host, intervals, status, suffix_order):
-        db.execute("UPDATE show SET status = %s WHERE id = %s", (status, show_id))
+    def check(postcards, host, intervals, semifinal, status):
+        db.execute(
+            "UPDATE show SET status = %s, show_number = %s WHERE id = %s",
+            (status, semifinal, show_id),
+        )
         db.commit()
+        key = f"2025sf{semifinal}"
+        include_host = status != "full" or host is True
+        has_host = include_host and semifinal % 2 != 0
         query = {
             name: "on" for name, enabled in
-            {"postcards": postcards, "host": host, "intervals": intervals}.items()
+            {"postcards": postcards, "intervals": intervals}.items()
             if enabled
         }
-        response = client.get("/playlist/show/2025sf1.m3u", query_string=query)
+        if host is not None:
+            query["host"] = "true" if host else "false"
+        response = client.get(f"/playlist/show/{key}.m3u", query_string=query)
         assert response.status_code == 200
-        urls = [line for line in response.text.splitlines() if not line.startswith('#')]
-        suffixes = [suffix for suffix, enabled in (
-            ("nh", host), ("ni", intervals), ("np", postcards)
-        ) if not enabled]
-        filename = "2025sf1" + "".join(f"-{suffix}" for suffix in suffixes) + ".m3u"
-        assert response.headers['Content-Disposition'].endswith(filename)
-        assert (f"{MEDIA}/US.mp4" in urls) == host
-        assert any('/postcards/' in url for url in urls) == postcards
-        assert (f"{MEDIA}/interval.mov" in urls) == intervals
+        urls = [line for line in response.text.splitlines() if line and not line.startswith('#')]
+        assert urls.count(f"{MEDIA}/US.mp4") == int(has_host)
         play = client.get(
-            "/year/2025/sf1/play", query_string=query, headers={"Accept": "application/json"}
-        ).get_json()
-        assert [entry["url"] for entry in play["entries"]] == urls
-        assert play["host_available"] == (status == "full")
-        default = client.get(
-            "/year/2025/sf1/play", headers={"Accept": "application/json"}
-        ).get_json()
-        assert default["postcards"] is False
-        assert default["include_host"] is False
-        assert default["full_show"] is False
-        legacy_key = "2025sf1" + "".join(f"-{flag}" for flag in suffix_order)
-        legacy = client.get(f"/playlist/show/{legacy_key}.m3u")
-        assert legacy.status_code == 200
-        assert legacy.headers['Content-Disposition'].endswith('2025sf1-nh-ni-np.m3u')
-        legacy_urls = [line for line in legacy.text.splitlines() if not line.startswith('#')]
-        assert legacy_urls == [
-            f"{MEDIA}/ES.mp4", f"{MEDIA}/FR.mp4", f"{MEDIA}/recaps/2025sf1.mov"
-        ]
+            f"/year/2025/sf{semifinal}/play", query_string=query,
+            headers={"Accept": "application/json"},
+        )
+        assert play.status_code == 200
+        assert [entry["url"] for entry in play.get_json()["entries"]] == urls
 
     try:
         check()

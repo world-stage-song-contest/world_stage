@@ -14,7 +14,9 @@ class PlaylistOptions:
     intervals: bool
 
 
-def playlist_options(key: str, args: MultiDict, *, show: bool = False) -> PlaylistOptions:
+def playlist_options(
+    key: str, args: MultiDict, *, show: bool = False, force_host: bool = False
+) -> PlaylistOptions:
     values = {"postcards": False, "host": False, "intervals": False}
     suffixes = {"np": "postcards"}
     if show:
@@ -24,6 +26,8 @@ def playlist_options(key: str, args: MultiDict, *, show: bool = False) -> Playli
         stem = stem.rsplit("-", 1)[0]
     for parameter in suffixes.values():
         values[parameter] = query_bool(args, parameter, False)
+    if show and force_host:
+        values["host"] = True
     filename = stem + "".join(
         f"-{suffix}" for suffix, parameter in sorted(suffixes.items())
         if not values[parameter]

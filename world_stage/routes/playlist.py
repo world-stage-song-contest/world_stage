@@ -154,6 +154,9 @@ def show(key: str, permissions: UserPermissions):
     if not show_data:
         return render_template("error.html", error=f"Show not found: {stem}"), 404
 
+    options = playlist_options(
+        key, request.args, show=True, force_host=show_data.status != "full"
+    )
     try:
         value, bad_countries = generate_playlist(
             show_data, options.postcards, options.host, options.intervals
