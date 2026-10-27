@@ -216,11 +216,11 @@ def _seeded_db(_test_db):
 
         # Account roles (reference rows; the schema-only dump skips them)
         cur.execute("""
-            INSERT INTO account_role (name, can_edit, can_view_restricted)
-            VALUES ('user', false, false),
-                   ('editor', true, false),
-                   ('admin', true, true),
-                   ('owner', true, true)
+            INSERT INTO account_role (name, can_edit, can_view_restricted, can_view_early_results)
+            VALUES ('user', false, false, false),
+                   ('editor', true, false, false),
+                   ('admin', true, true, true),
+                   ('owner', true, true, true)
             ON CONFLICT DO NOTHING
         """)
 

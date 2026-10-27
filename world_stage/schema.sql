@@ -23,13 +23,14 @@ INSERT INTO song_approval_status (name) VALUES
 CREATE TABLE IF NOT EXISTS account_role (
     name text PRIMARY KEY,
     can_edit boolean NOT NULL DEFAULT false,
-    can_view_restricted boolean NOT NULL DEFAULT false
+    can_view_restricted boolean NOT NULL DEFAULT false,
+    can_view_early_results boolean NOT NULL DEFAULT false
 );
-INSERT INTO account_role (name, can_edit, can_view_restricted) VALUES
-    ('user', false, false),
-    ('editor', true, false),
-    ('admin', true, true),
-    ('owner', true, true)
+INSERT INTO account_role (name, can_edit, can_view_restricted, can_view_early_results) VALUES
+    ('user', false, false, false),
+    ('editor', true, false, false),
+    ('admin', true, true, true),
+    ('owner', true, true, true)
     ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS account (

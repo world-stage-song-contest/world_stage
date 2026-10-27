@@ -67,6 +67,7 @@ class UserPermissions:
     role: str = "none"
     can_edit: bool = False
     can_view_restricted: bool = False
+    can_view_early_results: bool = False
     can_submit: bool = False
 
     def __str__(self) -> str:
@@ -81,8 +82,18 @@ class UserPermissions:
 def can_manage_show(
     show: ShowData, user: tuple[int, str] | None, permissions: UserPermissions
 ) -> bool:
-    """Whether this caller may manage and preview this particular show."""
+    """Whether this caller may manage this show."""
     return permissions.can_view_restricted or bool(
+        user is not None
+        and show.national_final_owner_id is not None
+        and user[0] == show.national_final_owner_id
+    )
+
+
+def can_view_early_results(
+    show: ShowData, user: tuple[int, str] | None, permissions: UserPermissions
+) -> bool:
+    return permissions.can_view_early_results or bool(
         user is not None
         and show.national_final_owner_id is not None
         and user[0] == show.national_final_owner_id

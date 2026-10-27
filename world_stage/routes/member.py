@@ -19,6 +19,7 @@ from ..utils import (
 )
 from ..utils.artists import fetch_artist_credits
 from ..utils.entry_moves import EntryMoveError, move_entry
+from ..utils.participations import DOUBLE_ENTRY_LIMIT_MESSAGE
 from ..utils.playlist_options import playlist_options
 from ..utils.playlists import format_m3u, song_play_entries
 from ..utils.song_revisions import MAX_YEAR_SUBMISSIONS
@@ -586,6 +587,19 @@ def get_countries(year: int, user_id: int | None, all: bool = False) -> dict[str
         (year, user_id),
     )
     countries["own"] = cursor.fetchall()
+
+    if (
+        not all
+        and not is_special
+        and user_id is not None
+        and get_double_entry_stats(user_id)["regular_submissions_blocked"]
+    ):
+        countries.update(
+            force_placeholder=True,
+            force_placeholder_reason=DOUBLE_ENTRY_LIMIT_MESSAGE,
+            submission_error=DOUBLE_ENTRY_LIMIT_MESSAGE,
+        )
+        return countries
 
     # Availability filter: specials ignore year-range checks since all
     # participating countries are always eligible.

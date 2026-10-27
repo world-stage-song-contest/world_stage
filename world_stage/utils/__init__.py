@@ -103,6 +103,7 @@ from .types import (
     VoteData,
     Year,
     can_manage_show,
+    can_view_early_results,
 )
 from .voting import BallotEntryRule, ballot_rule_errors, get_ballot_entry_rules
 
@@ -202,4 +203,5 @@ __all__ = (
     "write_m3u",
     "ballot_rule_errors",
     "can_manage_show",
+    "can_view_early_results",
 )

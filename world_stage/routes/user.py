@@ -866,11 +866,8 @@ def votes(username: str, user: tuple[int, str] | None, permissions: UserPermissi
         return render_template("error.html", error="User not found"), 404
     user_id = user_id["id"]
 
-    # A user may opt to see votes for not-yet-revealed shows unblanked
-    # (?hidden=false) when looking at their own history, or when they hold a
-    # role that can_view_restricted (admins/staff). Everyone else stays redacted.
     is_owner = user is not None and user[0] == user_id
-    can_reveal = is_owner or permissions.can_view_restricted
+    can_reveal = is_owner or permissions.can_view_early_results
     unredacted = can_reveal and request.args.get("hidden") == "false"
 
     if request.args.get("view") == "country":

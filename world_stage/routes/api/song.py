@@ -30,6 +30,7 @@ from world_stage.utils.artists import (
     parse_artist_credits,
     render_artist_credits,
 )
+from world_stage.utils.participations import DOUBLE_ENTRY_LIMIT_MESSAGE, get_double_entry_stats
 from world_stage.utils.song_revisions import (
     MAX_YEAR_SUBMISSIONS,
     NonPlaceholderLimitError,
@@ -553,7 +554,10 @@ def _fetch_song(cursor, song_id: int) -> dict | None:
                song.submitter_id, account.username, song.entry_number,
                song.duration, song.song_data_id, song.approval_status,
                song.artist_credit_set_id,
-               year.special_short_name
+               year.special_short_name,
+               EXISTS (
+                   SELECT 1 FROM national_final_song WHERE song_id = song.id
+               ) AS is_national_final
         FROM current_song AS song
         JOIN song_data AS data ON data.id = song.song_data_id
         JOIN country ON song.country_id = country.id
@@ -1146,6 +1150,12 @@ def _regular_submission_limit_error(
     return None
 
 
+def _double_entry_limit_error(user_id: int) -> tuple | None:
+    if get_double_entry_stats(user_id)["regular_submissions_blocked"]:
+        return err(ErrorID.FORBIDDEN, DOUBLE_ENTRY_LIMIT_MESSAGE)
+    return None
+
+
 # ── GET /api/song/<id> ───────────────────────────────────────────────
 
 
@@ -1356,6 +1366,8 @@ def create_song(auth: tuple):
 
     # ── Submission limits (non-admins) ───────────────────────────
     if national_final is None and not permissions.can_edit:
+        if not _is_special_year(year) and (limit_err := _double_entry_limit_error(user_id)):
+            return limit_err
         if _is_special_year(year):
             cursor.execute(
                 "SELECT COUNT(*) AS c FROM current_song "
@@ -1580,6 +1592,15 @@ def replace_song(id: int, auth: tuple):
     ):
         return err(ErrorID.FORBIDDEN, "Submission approval is required")
 
+    if (
+        not permissions.can_edit
+        and not _is_special_year(row["year_id"])
+        and not row["is_national_final"]
+        and (is_claim or (row["is_placeholder"] and not data.get("is_placeholder", False)))
+        and (limit_err := _double_entry_limit_error(user_id))
+    ):
+        return limit_err
+
     if is_claim:
         cursor.execute(
             "SELECT submissions_open FROM year WHERE id = %s", (row["year_id"],)
@@ -1620,6 +1641,7 @@ def replace_song(id: int, auth: tuple):
     if (
         not permissions.can_edit
         and not _is_special_year(row["year_id"])
+        and not row["is_national_final"]
         and not is_placeholder
         and row["is_placeholder"]
         and (
@@ -1822,6 +1844,17 @@ def update_song(id: int, auth: tuple):
     ):
         return err(ErrorID.FORBIDDEN, "You can only edit your own submissions")
 
+    if (
+        not permissions.can_edit
+        and not _is_special_year(row["year_id"])
+        and not row["is_national_final"]
+        and row["is_placeholder"]
+        and "is_placeholder" in data
+        and not data["is_placeholder"]
+        and (limit_err := _double_entry_limit_error(user_id))
+    ):
+        return limit_err
+
     artist_credits = None
     if "artists" in data or "artist" in data:
         artist_credits, artist_error = _parse_request_artists(data)
@@ -1970,8 +2003,10 @@ def update_song(id: int, auth: tuple):
     if (
         not permissions.can_edit
         and not _is_special_year(row["year_id"])
+        and not row["is_national_final"]
         and row["is_placeholder"]
-        and data.get("is_placeholder") is False
+        and "is_placeholder" in data
+        and not data["is_placeholder"]
         and (
             limit_err := _regular_submission_limit_error(
                 cursor, user_id, row["year_id"], exclude_song_id=id

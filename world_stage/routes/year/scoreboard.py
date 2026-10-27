@@ -7,7 +7,7 @@ from ...utils import (
     RandomVoteSequencer,
     SuspensefulVoteSequencer,
     UserPermissions,
-    can_manage_show,
+    can_view_early_results,
     dt_now,
     get_show_id,
     get_show_result_entries,
@@ -126,7 +126,7 @@ def special_scoreboard(short_name: str, show: str, user, permissions: UserPermis
     if not show_data:
         return render_template("error.html", error="Show not found"), 404
 
-    elevated = can_manage_show(show_data, user, permissions)
+    elevated = can_view_early_results(show_data, user, permissions)
     if show_data.status != "full" and not elevated:
         return render_template(
             "error.html", error="You aren't allowed to access the scoreboard yet"
@@ -160,7 +160,7 @@ def special_scores(short_name: str, show: str, user, permissions: UserPermission
     if not show_data:
         return {"error": "Show not found"}, 404
 
-    elevated = can_manage_show(show_data, user, permissions)
+    elevated = can_view_early_results(show_data, user, permissions)
     if show_data.status != "full" and not elevated:
         return {"error": "You aren't allowed to access the scoreboard"}, 400
 
@@ -183,7 +183,7 @@ def scoreboard(year: int, show: str, user, permissions: UserPermissions):
     if not show_data:
         return render_template("error.html", error="Show not found"), 404
 
-    elevated = can_manage_show(show_data, user, permissions)
+    elevated = can_view_early_results(show_data, user, permissions)
     if show_data.status != "full" and not elevated:
         return render_template(
             "error.html", error="You aren't allowed to access the scoreboard yet"
@@ -211,7 +211,7 @@ def scores(year: int, show: str, user, permissions: UserPermissions):
     if not show_data:
         return {"error": "Show not found"}, 404
 
-    elevated = can_manage_show(show_data, user, permissions)
+    elevated = can_view_early_results(show_data, user, permissions)
     if show_data.status != "full" and not elevated:
         return {"error": "You aren't allowed to access the scoreboard"}, 400
 

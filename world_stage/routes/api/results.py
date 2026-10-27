@@ -19,13 +19,13 @@ def _show_and_year(key: str):
     return show, year["status"], None
 
 
-def _restricted_permissions() -> UserPermissions:
+def _result_permissions() -> UserPermissions:
     auth = get_api_auth()
     return auth[2] if auth else UserPermissions()
 
 
 def _public_access(show, year_status: str, permissions: UserPermissions):
-    if permissions.can_view_restricted:
+    if permissions.can_view_early_results:
         return "full", None
     if year_status == "open":
         return None, err(ErrorID.FORBIDDEN, "Results are not published for an open year")
@@ -155,7 +155,7 @@ def results(show: str):
     show_data, year_status, error = _show_and_year(show)
     if error:
         return error
-    permissions = _restricted_permissions()
+    permissions = _result_permissions()
     access, error = _public_access(show_data, year_status, permissions)
     if error:
         return error
@@ -203,7 +203,7 @@ def detailed_results(show: str):
     show_data, year_status, error = _show_and_year(show)
     if error:
         return error
-    permissions = _restricted_permissions()
+    permissions = _result_permissions()
     access, error = _public_access(show_data, year_status, permissions)
     if error:
         return error
@@ -212,7 +212,7 @@ def detailed_results(show: str):
     if (
         show_data.voting_closes
         and show_data.voting_closes > dt_now()
-        and not permissions.can_view_restricted
+        and not permissions.can_view_early_results
     ):
         return err(ErrorID.FORBIDDEN, "Voting has not closed yet")
 

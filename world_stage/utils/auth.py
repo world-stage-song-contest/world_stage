@@ -9,6 +9,7 @@ from .types import UserPermissions
 
 _PERMISSION_SELECT: LiteralString = """
     SELECT account_role.name, account_role.can_edit, account_role.can_view_restricted,
+           account_role.can_view_early_results,
            account.submission_approved"""
 
 
@@ -19,6 +20,7 @@ def _permissions_from_row(row) -> UserPermissions:
         role=row["name"],
         can_edit=row["can_edit"],
         can_view_restricted=row["can_view_restricted"],
+        can_view_early_results=row["can_view_early_results"],
         can_submit=row["submission_approved"],
     )
 
@@ -94,6 +96,7 @@ def get_session_auth(session_id: str | None) -> tuple[tuple[int, str] | None, Us
         """
         SELECT account.id, account.username,
                account_role.name, account_role.can_edit, account_role.can_view_restricted,
+               account_role.can_view_early_results,
                account.submission_approved
         FROM session
         JOIN account ON session.user_id = account.id

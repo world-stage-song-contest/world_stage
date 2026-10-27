@@ -22,6 +22,7 @@ def _permissions_json(permissions: UserPermissions) -> dict:
         "role": permissions.role,
         "can_edit": permissions.can_edit,
         "can_view_restricted": permissions.can_view_restricted,
+        "can_view_early_results": permissions.can_view_early_results,
     }
 
 

@@ -6,6 +6,7 @@ from ...utils import (
     LCG,
     UserPermissions,
     can_manage_show,
+    can_view_early_results,
     dt_now,
     get_show_id,
     get_votes_for_songs,
@@ -228,9 +229,11 @@ def qualifiers(year: int, show: str, user, permissions: UserPermissions):
     if not show_data.progressions:
         return render_template("error.html", error="This show has no progression."), 400
 
-    elevated = can_manage_show(show_data, user, permissions)
+    elevated = can_view_early_results(show_data, user, permissions)
     if show_data.status != "full" and not elevated:
-        return render_template("error.html", error="You aren't allowed to access the qualifiers")
+        return render_template(
+            "error.html", error="You aren't allowed to access the qualifiers"
+        ), 400
 
     if (
         show_data.voting_closes
@@ -241,6 +244,7 @@ def qualifiers(year: int, show: str, user, permissions: UserPermissions):
 
     return render_template(
         "year/qualifiers.html",
+        can_manage=can_manage_show(show_data, user, permissions),
         show=show,
         year=year,
         show_name=show_data.name,
@@ -261,9 +265,8 @@ def qualifiers_post(year: int, show: str, user, permissions: UserPermissions):
     if not show_data.progressions:
         return {"error": "This show has no progression."}, 400
 
-    elevated = can_manage_show(show_data, user, permissions)
-    if show_data.status != "full" and not elevated:
-        return {"error": "You aren't allowed to access the qualifiers"}, 400
+    if not can_manage_show(show_data, user, permissions):
+        return {"error": "You aren't allowed to manage this show"}, 403
 
     body = request.json
     if not body or not isinstance(body, dict):
@@ -377,7 +380,7 @@ def qualifiers_scores(year: int, show: str, user, permissions: UserPermissions):
     if not show_data.progressions:
         return {"error": "This show has no progression."}, 400
 
-    elevated = can_manage_show(show_data, user, permissions)
+    elevated = can_view_early_results(show_data, user, permissions)
     if show_data.status != "full" and not elevated:
         return {"error": "You aren't allowed to access the qualifiers"}, 400
 
@@ -491,9 +494,11 @@ def special_qualifiers(short_name: str, show: str, user, permissions: UserPermis
     if not show_data.progressions:
         return render_template("error.html", error="This show has no progression."), 400
 
-    elevated = can_manage_show(show_data, user, permissions)
+    elevated = can_view_early_results(show_data, user, permissions)
     if show_data.status != "full" and not elevated:
-        return render_template("error.html", error="You aren't allowed to access the qualifiers")
+        return render_template(
+            "error.html", error="You aren't allowed to access the qualifiers"
+        ), 400
 
     if (
         show_data.voting_closes
@@ -504,6 +509,7 @@ def special_qualifiers(short_name: str, show: str, user, permissions: UserPermis
 
     return render_template(
         "year/qualifiers.html",
+        can_manage=can_manage_show(show_data, user, permissions),
         show=show,
         year=short_name,
         show_name=show_data.name,

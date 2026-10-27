@@ -5,7 +5,7 @@ from flask import redirect, url_for
 from ...db import get_db
 from ...utils import (
     UserPermissions,
-    can_manage_show,
+    can_view_early_results,
     dt_now,
     get_show_id,
     render_template,
@@ -118,7 +118,7 @@ def special_song_votes(
     if not show_data:
         return render_template("error.html", error="Show not found"), 404
 
-    elevated = can_manage_show(show_data, user, permissions)
+    elevated = can_view_early_results(show_data, user, permissions)
     if show_data.status not in ("full", "partial") and not elevated:
         return render_template(
             "error.html", error="You aren't allowed to access the vote breakdown yet"
@@ -281,7 +281,7 @@ def song_votes(
     if not show_data:
         return render_template("error.html", error="Show not found"), 404
 
-    elevated = can_manage_show(show_data, user, permissions)
+    elevated = can_view_early_results(show_data, user, permissions)
     if show_data.status not in ("full", "partial") and not elevated:
         return render_template(
             "error.html", error="You aren't allowed to access the vote breakdown yet"

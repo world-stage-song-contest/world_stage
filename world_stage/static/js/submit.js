@@ -958,6 +958,7 @@ async function populateCountries(yearSelect) {
     }
 
     const countries = countriesData.countries;
+    if (countries.submission_error) showValidationError(countries.submission_error);
     yearRequiresPlaceholder = !!countries.force_placeholder;
     placeholderRequirementReason = countries.force_placeholder_reason || '';
     clearFormFields();

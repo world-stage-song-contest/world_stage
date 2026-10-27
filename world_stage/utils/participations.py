@@ -1,6 +1,12 @@
+from fractions import Fraction
 from typing import TypedDict
 
-from ..db import fetchone, get_db
+from ..db import get_db
+
+DOUBLE_ENTRY_LIMIT_MESSAGE = (
+    "Your double-entry percentage is above two thirds. "
+    "You can only submit new entries for specials and national finals."
+)
 
 
 class DoubleEntryStats(TypedDict):
@@ -8,6 +14,7 @@ class DoubleEntryStats(TypedDict):
     participation_years: int
     score: float
     percentage: float | None
+    regular_submissions_blocked: bool
 
 
 def get_double_entry_stats(user_id: int) -> DoubleEntryStats:
@@ -45,17 +52,8 @@ def get_double_entry_stats(user_id: int) -> DoubleEntryStats:
             UNION
             SELECT year_id FROM voting_years
         )
-        SELECT
-            COUNT(*) FILTER (WHERE COALESCE(entry_years.entry_count, 0) >= 2)
-                AS double_entry_years,
-            COUNT(*) AS participation_years,
-            COALESCE(SUM(
-                CASE
-                    WHEN COALESCE(entry_years.entry_count, 0) >= 2 THEN 1
-                    WHEN entry_years.entry_count = 1 THEN 0
-                    ELSE -voting_years.voted_shows::numeric / show_years.total_shows
-                END
-            ), 0) AS score
+        SELECT COALESCE(entry_years.entry_count, 0) AS entry_count,
+               voting_years.voted_shows, show_years.total_shows
         FROM participation_years
         LEFT JOIN entry_years USING (year_id)
         LEFT JOIN voting_years USING (year_id)
@@ -63,17 +61,21 @@ def get_double_entry_stats(user_id: int) -> DoubleEntryStats:
         """,
         {"user_id": user_id},
     )
-    row = fetchone(cursor)
-    double_entry_years = row["double_entry_years"]
-    participation_years = row["participation_years"]
-    score = float(row["score"])
+    years = cursor.fetchall()
+    double_entry_years = sum(year["entry_count"] >= 2 for year in years)
+    participation_years = len(years)
+    score = Fraction(double_entry_years) - sum(
+        Fraction(year["voted_shows"], year["total_shows"])
+        for year in years if year["entry_count"] == 0
+    )
     return {
         "double_entry_years": double_entry_years,
         "participation_years": participation_years,
-        "score": score,
+        "score": float(score),
         "percentage": (
-            100 * score / participation_years
+            float(100 * score / participation_years)
             if participation_years
             else None
         ),
+        "regular_submissions_blocked": 3 * score > 2 * participation_years,
     }

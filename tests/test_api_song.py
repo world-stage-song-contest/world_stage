@@ -544,7 +544,17 @@ def test_submission_gate_depends_on_submission_availability_not_year_label(
         db.commit()
 
 
-def test_user_submission_limit_exempts_placeholders_and_admins(client, bob_headers, alice_headers):
+def test_user_submission_limit_exempts_placeholders_and_admins(
+    client, db, bob_headers, alice_headers
+):
+    db.execute(
+        """WITH entered AS (
+               INSERT INTO song (country_id, year_id) VALUES ('US', 2024) RETURNING id
+           )
+           INSERT INTO song_data (song_id, submitter_id, title, artist_credit_set_id)
+           SELECT id, 2, 'Previous entry', test_artist_credit('Previous artist') FROM entered"""
+    )
+    db.commit()
     occupied = [
         _result(_create_song(client, bob_headers, country=country))["id"]
         for country in ("US", "ES")

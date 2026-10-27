@@ -1,7 +1,7 @@
 from ...db import fetchone, get_db
 from ...utils import (
     UserPermissions,
-    can_manage_show,
+    can_view_early_results,
     dt_now,
     get_show_id,
     get_show_lineup,
@@ -145,7 +145,7 @@ def special_results(short_name: str, show: str, user, permissions: UserPermissio
     if not show_data:
         return render_template("error.html", error="Show not found"), 404
 
-    elevated = can_manage_show(show_data, user, permissions)
+    elevated = can_view_early_results(show_data, user, permissions)
     if show_data.status == "none" and not elevated:
         return render_template("error.html", error="This show has no songs"), 400
 
@@ -229,7 +229,7 @@ def special_detailed_results(short_name: str, show: str, user, permissions: User
     if not show_data:
         return render_template("error.html", error="Show not found"), 404
 
-    elevated = can_manage_show(show_data, user, permissions)
+    elevated = can_view_early_results(show_data, user, permissions)
     if show_data.status != "full" and not elevated:
         return render_template(
             "error.html", error="You aren't allowed to access the detailed results yet"
@@ -276,7 +276,7 @@ def results(year: int, show: str, user, permissions: UserPermissions):
     if not show_data:
         return render_template("error.html", error="Show not found"), 404
 
-    elevated = can_manage_show(show_data, user, permissions)
+    elevated = can_view_early_results(show_data, user, permissions)
     if show_data.status == "none" and not elevated:
         return render_template("error.html", error="This show has no songs"), 400
 
@@ -354,7 +354,7 @@ def detailed_results(year: int, show: str, user, permissions: UserPermissions):
     if not show_data:
         return render_template("error.html", error="Show not found"), 404
 
-    elevated = can_manage_show(show_data, user, permissions)
+    elevated = can_view_early_results(show_data, user, permissions)
     if show_data.status != "full" and not elevated:
         return render_template(
             "error.html", error="You aren't allowed to access the detailed results yet"

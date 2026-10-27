@@ -47,6 +47,8 @@ def move_entry(
     source = cursor.fetchone()
     if source is None:
         raise EntryMoveError("Entry not found")
+    if source["year_id"] < 0 or to_year < 0:
+        raise EntryMoveError("Only regular-year entries can be moved")
     if not source["submissions_open"]:
         raise EntryMoveError("Entries can only be moved from a year open for submissions")
 

@@ -7,6 +7,14 @@ from hypothesis import strategies as st
 def test_reaching_either_submission_limit_forces_placeholder_mode(
     client, db, bob_headers, monkeypatch, login
 ):
+    db.execute(
+        """WITH entered AS (
+               INSERT INTO song (country_id, year_id) VALUES ('US', 2024) RETURNING id
+           )
+           INSERT INTO song_data (song_id, submitter_id, title, artist_credit_set_id)
+           SELECT id, 2, 'Previous entry', test_artist_credit('Previous artist') FROM entered"""
+    )
+    db.commit()
     for country in ("US", "ES"):
         response = client.post(
             "/api/song",

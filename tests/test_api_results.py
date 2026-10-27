@@ -1,15 +1,22 @@
 """Properties for published show-result endpoints."""
 
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 
-def _seed_results_show(db):
+def _seed_results_show(db, year=2024):
     with db.cursor() as cursor:
-        cursor.execute("UPDATE year SET status = 'closed' WHERE id = 2024")
+        if year < 0:
+            cursor.execute(
+                """INSERT INTO year (id, status, special_name, special_short_name)
+                   VALUES (%s, 'closed', 'Results Special', 'results-special')
+                   ON CONFLICT (id) DO UPDATE SET status = 'closed'""",
+                (year,),
+            )
+        cursor.execute("UPDATE year SET status = 'closed' WHERE id = %s", (year,))
         cursor.execute(
             """INSERT INTO show_status (name)
-               VALUES ('full'), ('partial'), ('draw') ON CONFLICT DO NOTHING"""
+               VALUES ('none'), ('full'), ('partial'), ('draw') ON CONFLICT DO NOTHING"""
         )
         cursor.execute(
             """INSERT INTO point_system (id, metadata)
@@ -17,17 +24,18 @@ def _seed_results_show(db):
         )
         target_show_id = cursor.execute(
             """INSERT INTO show (year_id, point_system_id, show_type, status)
-               VALUES (2024, 20, 'f', 'full')
+               VALUES (%s, 20, 'f', 'full')
                ON CONFLICT (year_id, short_name) WHERE national_final_id IS NULL
                DO UPDATE SET point_system_id = EXCLUDED.point_system_id
-               RETURNING id"""
+               RETURNING id""",
+            (year,),
         ).fetchone()["id"]
         show_id = cursor.execute(
             """INSERT INTO show (
                    year_id, point_system_id, show_type, show_number,
                    voting_opens, voting_closes, status
                ) VALUES (
-                   2024, 20, 'sf', 81,
+                   %s, 20, 'sf', 81,
                    CURRENT_TIMESTAMP - INTERVAL '2 hours',
                    CURRENT_TIMESTAMP - INTERVAL '1 hour', 'full'
                )
@@ -36,7 +44,8 @@ def _seed_results_show(db):
                              voting_opens = EXCLUDED.voting_opens,
                              voting_closes = EXCLUDED.voting_closes,
                              status = EXCLUDED.status
-               RETURNING id"""
+               RETURNING id""",
+            (year,),
         ).fetchone()["id"]
         cursor.execute(
             """INSERT INTO show_progression (
@@ -50,8 +59,8 @@ def _seed_results_show(db):
         for country_id, title in (("US", "Winner"), ("ES", "Runner-up")):
             song_id = cursor.execute(
                 """INSERT INTO song (country_id, year_id)
-                   VALUES (%s, 2024) RETURNING id""",
-                (country_id,),
+                   VALUES (%s, %s) RETURNING id""",
+                (country_id, year),
             ).fetchone()["id"]
             song_ids[country_id] = song_id
             cursor.execute(
@@ -122,6 +131,102 @@ def test_publication_state_controls_the_visible_result_contract(client, db):
             } == {10, 12}
 
     property_test()
+
+
+def test_early_results_permission_is_independent_of_other_permissions(client, db, login):
+    shows = {
+        False: _seed_results_show(db),
+        True: _seed_results_show(db, -81),
+    }
+    db.execute("INSERT INTO account_role (name) VALUES ('results-viewer')")
+    db.execute("UPDATE account SET role = 'results-viewer' WHERE id = 3")
+    session_id = login(3)
+
+    @settings(max_examples=80, deadline=None)
+    @given(
+        early=st.booleans(),
+        restricted=st.booleans(),
+        edit=st.booleans(),
+        special=st.booleans(),
+        status=st.sampled_from(["none", "draw", "partial", "full"]),
+        voting_open=st.booleans(),
+        year_open=st.booleans(),
+        auth=st.sampled_from(["anonymous", "session", "token"]),
+    )
+    def property_test(early, restricted, edit, special, status, voting_open, year_open, auth):
+        show_id, _target_id, _song_ids = shows[special]
+        year = -81 if special else 2024
+        db.execute(
+            """UPDATE account_role
+               SET can_view_early_results = %s, can_view_restricted = %s, can_edit = %s
+               WHERE name = 'results-viewer'""",
+            (early, restricted, edit),
+        )
+        db.execute(
+            """UPDATE show SET status = %s,
+                   voting_closes = CURRENT_TIMESTAMP + %s * INTERVAL '1 hour'
+               WHERE id = %s""",
+            (status, 1 if voting_open else -1, show_id),
+        )
+        db.execute(
+            "UPDATE year SET status = %s WHERE id = %s",
+            ("open" if year_open else "closed", year),
+        )
+        db.commit()
+        client.delete_cookie("session")
+        if auth == "session":
+            client.set_cookie("session", session_id)
+        headers = {"Authorization": "Bearer token-carol"} if auth == "token" else {}
+        can_preview = early and auth != "anonymous"
+        key = "results-special" if special else "2024"
+        api_path = f"/api/results/{key}-sf81"
+        expected_access = "full" if can_preview else status
+        summary = client.get(api_path, headers=headers)
+        expected_status = (
+            200 if can_preview else 403 if year_open else 400 if status == "none" else 200
+        )
+        assert summary.status_code == expected_status
+        if expected_status == 200:
+            assert summary.get_json()["result"]["access"] == expected_access
+        detailed = client.get(f"{api_path}/detailed", headers=headers)
+        assert (detailed.status_code == 200) is (
+            can_preview or (not year_open and status == "full" and not voting_open)
+        )
+        identity = client.get("/api/me", headers=headers).get_json()["result"]
+        assert identity["permissions"]["can_view_early_results"] is can_preview
+
+        if auth == "token":
+            return
+        web_path = f"/year/special/{key}/sf81" if special else "/year/2024/sf81"
+        json_headers = {"Accept": "application/json"}
+        summary = client.get(web_path, headers=json_headers)
+        assert (summary.status_code == 200) is (can_preview or status != "none")
+        if summary.status_code == 200:
+            expected_access = ("partial" if status == "draw" else "full") if can_preview else status
+            assert summary.get_json()["access"] == expected_access
+        for page in (
+            "detailed",
+            "scoreboard",
+            "scoreboard/votes",
+            "predictions",
+            "qualifiers",
+            "qualifiers/votes",
+            "song/us/1",
+        ):
+            response = client.get(f"{web_path}/{page}", headers={"Accept": "text/html"})
+            assert (response.status_code == 200) is (
+                can_preview or (status == "full" and not voting_open)
+            ), page
+        if not restricted or auth == "anonymous":
+            response = client.post(f"{web_path}/qualifiers", json={"action": "save"})
+            assert response.status_code == 403
+
+    try:
+        property_test()
+    finally:
+        db.execute("UPDATE account SET role = 'user' WHERE id = 3")
+        db.execute("DELETE FROM account_role WHERE name = 'results-viewer'")
+        db.commit()
 
 
 def test_special_qualifiers_move_entries_from_results_to_the_qualifier_set(client, db):
@@ -201,8 +306,7 @@ def test_saved_qualifier_order_controls_the_public_reveal_order(client, db):
 
         assert response.status_code == 200
         assert [
-            qualifier["song_id"]
-            for qualifier in response.get_json()["result"]["qualifiers"]
+            qualifier["song_id"] for qualifier in response.get_json()["result"]["qualifiers"]
         ] == list(order)
 
     property_test()
