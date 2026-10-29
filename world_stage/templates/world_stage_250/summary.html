@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "macros/artists.html" import artist_links %}
+{% from "world_stage_250/macros.html" import navigation, song_link, year_link %}
+{% block title %}Results: {{ event.name }}{% endblock %}
+{% block headercontents %}
+<link rel="stylesheet" href="{{ static('css/results.css') }}">
+<script src="{{ static('js/sort-table.js') }}"></script>
+{% endblock %}
+{% block navigation %}{{ navigation(event, 'summary') }}{% endblock %}
+{% block content %}
+<div><strong><big>Total voters: {{ voter_count }}</big></strong></div>
+{% if songs %}
+<div id="scroll-container">
+    <table class="sortable">
+        <thead>
+            <tr>
+                <th>Year</th>
+                <th class="sticky">Country</th>
+                <th>Artist</th>
+                <th>Title</th>
+                <th>Place</th>
+                <th>Points</th>
+                <th>% of Max</th>
+                <th>Voters</th>
+                {% for point in points %}
+                <th class="point-header">{{ point }}</th>
+                {% endfor %}
+            </tr>
+        </thead>
+        <tbody>
+        {% for song in songs %}
+            {% set place = loop.index %}
+            {% set place_class = 'first' if place == 1 else 'second' if place == 2 else 'third' if place == 3 else 'last' if loop.last else '' %}
+            <tr data-value="{{ place }}" class="{{ place_class }}">
+                <td data-sort-value="{{ song.year.id }}">{{ year_link(song) }}</td>
+                <td class="sticky"><a href="{{ url_for('country.country', code=song.country.cc.lower()) }}"><div class="country">{{ flag(song.country.cc, 24, song.country.name, variant=song.country.flag_variant) }}{{ song.country.name }}</div></a></td>
+                <td><span class="col-truncate" title="{{ song.artist }}">{{ artist_links(song) }}</span></td>
+                <td>{{ song_link(song) }}</td>
+                <td class="number">{{ place }}</td>
+                <td class="number">{{ song.vote_data.sum }}</td>
+                <td class="number percent">{{ song.vote_data.pct() }}</td>
+                <td class="number">{{ song.vote_data.count }}</td>
+                {% for point in points %}
+                {% set count = song.get_pt(point) %}
+                <td class="number">{{ count if count else '' }}</td>
+                {% endfor %}
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<p>No votes.</p>
+{% endif %}
+{% endblock %}

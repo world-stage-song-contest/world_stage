@@ -120,9 +120,16 @@ def _seeded_db(_test_db):
             INSERT INTO show_types (id, name, sort_order)
             VALUES ('sf', 'Semi-Final', 1),
                    ('sc', 'Repechage', 2),
-                   ('f', 'Final', 3)
+                   ('f', 'Final', 3),
+                   ('ws250', 'World Stage 250', 4)
             ON CONFLICT (id) DO UPDATE
             SET name = EXCLUDED.name, sort_order = EXCLUDED.sort_order
+        """)
+
+        cur.execute("""
+            INSERT INTO show_status (name)
+            VALUES ('none'), ('draw'), ('partial'), ('full')
+            ON CONFLICT DO NOTHING
         """)
 
         cur.execute("""

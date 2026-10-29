@@ -217,6 +217,12 @@
             <input id="history-edition-national-final" type="checkbox" name="edition" value="national-final" {{ 'checked' if 'national-final' in selected_editions else '' }}>
             <label for="history-edition-national-final">National finals</label>
         </div>
+        {% if not is_revote %}
+        <div class="history-filter-option">
+            <input id="history-edition-ws250" type="checkbox" name="edition" value="ws250" {{ 'checked' if 'ws250' in selected_editions else '' }}>
+            <label for="history-edition-ws250">WS250</label>
+        </div>
+        {% endif %}
     </fieldset>
     <fieldset>
         <legend>Year range</legend>
@@ -276,6 +282,8 @@
     <h3 class="card-show-name">
     {% if is_revote %}
         <a href="{{ url_for('revote.results', year=vote.special_short_name if vote.special_short_name else vote.year, show=vote.short_name) }}">{% if vote.national_final_name %}{{ vote.national_final_name }}: {{ vote.show_name }}{% elif vote.special_short_name %}{{ vote.special_name }} {{ vote.show_name }}{% else %}{{ vote.year }} {{ vote.show_name }}{% endif %}</a>
+    {% elif vote.show_type == 'ws250' %}
+        <a href="{{ url_for('world_stage_250.results', event_id=vote.show_id) }}">{{ vote.show_name }}</a>
     {% elif vote.special_short_name %}
         <a href="{{ url_for('year.special_results', short_name=vote.special_short_name, show=vote.short_name) }}">{% if vote.national_final_name %}{{ vote.national_final_name }}: {{ vote.show_name }}{% else %}{{ vote.special_name }} {{ vote.show_name }}{% endif %}</a>
     {% else %}
@@ -283,16 +291,20 @@
     {% endif %}
     </h3>
     {% if vote.date %}
+    {% if vote.show_type == 'ws250' %}
+    <p class="vote-date"><time datetime="{{ vote.date.isoformat() }}">{{ vote.date.strftime('%d %b %Y') }}</time></p>
+    {% else %}
     <p class="vote-date"><time datetime="{{ vote.date.isoformat() }}" data-local-datetime>{{ vote.date|warsaw_datetime }}</time></p>
     {% endif %}
-    <p class="voter-name">{{ flag(vote.code, 42) }}{{ vote.nickname }}</p>
+    {% endif %}
+    <p class="voter-name">{% if vote.code %}{{ flag(vote.code, 42) }}{% endif %}{{ vote.nickname }}</p>
     <table class="user-votes{% if is_revote %} revotes{% if vote.has_original_vote %} revotes-with-difference{% endif %}{% endif %}">
         <tbody>
         {% for v in vote.points %}
             <tr class="{{ v.class }}"{% if v.special_qualifier %} title="Special qualifier"{% endif %}>
                 <td class="points-data">{{ v.pts }}p</td>
                 {% if is_revote and vote.has_original_vote %}<td class="points-data points-difference">{{ '+' if v.points_difference > 0 else '' }}{{ v.points_difference }}</td>{% endif %}
-                <td><div class="song-container">{{ flag(v.code, 36) }} <div class="song-title">{{ v.title }}</div></div></td>
+                <td><div class="song-container">{{ flag(v.code, 36) }} <div class="song-title">{{ v.title }}{% if vote.show_type == 'ws250' %} ({{ v.special_name or v.year_id }}){% endif %}</div></div></td>
                 <td class="result-data">{% if v.result_place %}{{ v.result_place }}{% endif %}</td>
             </tr>
         {% endfor %}

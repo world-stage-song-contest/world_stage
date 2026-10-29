@@ -230,7 +230,7 @@ def draw_post(year: int):
     try:
         for show, ro in data.items():
             show_data = get_show_id(show, year)
-            if not show_data:
+            if not show_data or show_data.local_short_name == "ws250":
                 return {"error": f"Invalid show {show} for {year}"}, 400
 
             for i, song_id in enumerate(ro):
@@ -297,7 +297,7 @@ def draw_final(
     year_label: str | None = None,
 ):
     show_data = get_show_id(show, year)
-    if not show_data:
+    if not show_data or show_data.local_short_name == "ws250":
         return render_template("error.html", error=f"Invalid show '{show}' for {year}"), 404
 
     can_draw = show_data.status in ("none", "draw")
@@ -379,7 +379,7 @@ def draw_final_post(year: int, show: str):
     cursor = db.cursor()
 
     show_data = get_show_id(show, year)
-    if not show_data:
+    if not show_data or show_data.local_short_name == "ws250":
         return {"error": f"Invalid show '{show}' for {year}"}, 400
 
     ro = data.get(show)

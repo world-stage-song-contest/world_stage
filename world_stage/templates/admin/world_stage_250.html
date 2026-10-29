@@ -1,0 +1,120 @@
+{% extends "admin/base.html" %}
+{% block title %}{% if event %}{{ event.name }}{% else %}World Stage 250{% endif %}{% endblock %}
+{% block admin_navigation %}
+    <a class="nav-item" href="{{ url_for('admin.world_stage_250_index') }}">World Stage 250</a>
+    {% if event %}
+    <span class="nav-separator"></span>
+    <a class="nav-item" href="{{ url_for('admin.world_stage_250_edit', event_id=event.id) }}">{{ event.name }}</a>
+    {% endif %}
+{% endblock %}
+{% block headercontents %}
+    <link rel="stylesheet" href="{{ static('css/forms.css') }}">
+    <script>
+        function updatePointFields() {
+            const system = document.getElementById('point_system_id');
+            const points = document.getElementById('custom_points');
+            const selected = system.selectedOptions[0];
+            const isCustom = system.value === 'custom';
+            const isPool = system.value === 'pool' || selected.dataset.kind === 'pool';
+            document.querySelectorAll('[data-pool-setting]').forEach((element) => {
+                element.hidden = !isPool;
+                if (element.tagName === 'INPUT') {
+                    element.disabled = system.value !== 'pool';
+                    element.required = system.value === 'pool'
+                        && ['total_points', 'min_items', 'min_points_per_item'].includes(element.name);
+                    if (isPool && system.value !== 'pool') {
+                        const value = JSON.parse(selected.dataset.settings)[element.name];
+                        if (element.type === 'checkbox') element.checked = value;
+                        else element.value = value ?? (element.name === 'min_points_per_item' ? 1 : '');
+                    }
+                }
+            });
+            points.hidden = isPool;
+            document.querySelector('label[for="custom_points"]').hidden = isPool;
+            if (!isCustom) points.value = selected.dataset.points || '';
+            points.disabled = !isCustom;
+            points.required = isCustom;
+        }
+    </script>
+{% endblock %}
+{% block content %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if not event and events %}
+<table>
+    <thead><tr><th>Event</th><th>Voting</th></tr></thead>
+    <tbody>
+    {% for item in events %}
+    <tr>
+        <td><a href="{{ url_for('admin.world_stage_250_edit', event_id=item.id) }}">{{ item.name }}</a></td>
+        <td>{{ 'Open' if item.voting_open else 'Closed' }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endif %}
+<form method="POST">
+    <fieldset class="grid">
+        <legend>{{ 'Event' if event else 'New event' }}</legend>
+        <label class="req" for="name">Name</label>
+        <input id="name" name="name" required maxlength="128"
+               value="{{ form.get('name', '') if form else (event.name if event else '') }}">
+        <label class="req" for="year">Year</label>
+        <input id="year" name="year" type="number" min="1" max="9999" required
+               value="{{ form.get('year', '') if form else (event.year_id if event else '') }}">
+        <label for="date">Date</label>
+        <input id="date" name="date" type="date"
+               value="{{ form.get('date', '') if form else (event.date.strftime('%Y-%m-%d') if event and event.date else '') }}">
+        <label class="req" for="point_system_id">Voting system</label>
+        {% set selected_system = event.point_system_id|string if event else '1' %}
+        {% if form and not (event and event.has_votes) %}
+            {% set selected_system = form.get('point_system_id', selected_system) %}
+        {% endif %}
+        <select name="point_system_id" id="point_system_id" required onchange="updatePointFields()"
+                {% if event and event.has_votes %}disabled{% endif %}>
+            {% for kind, label, custom_value in [('ranked', 'Scores', 'custom'), ('pool', 'Point pools', 'pool')] %}
+            <optgroup label="{{ label }}">
+                {% for system in point_systems if system.kind == kind %}
+                <option value="{{ system.id }}" data-points="{{ (system.metadata.points or [])|join(', ') }}"
+                        data-kind="{{ system.kind }}" data-settings='{{ system.metadata|tojson }}'
+                        {% if selected_system == system.id|string %}selected{% endif %}>
+                    {% if system.kind == 'pool' %}Point pool: {{ system.metadata.total_points }} points{% else %}{{ system.metadata.points|join(', ') }}{% endif %}
+                </option>
+                {% endfor %}
+                <option value="{{ custom_value }}" {% if selected_system == custom_value %}selected{% endif %}>Custom…</option>
+            </optgroup>
+            {% endfor %}
+        </select>
+        {% if event and event.has_votes %}
+        <input type="hidden" name="point_system_id" value="{{ event.point_system_id }}">
+        {% endif %}
+        <label class="req" for="custom_points">Scores</label>
+        <input name="custom_points" id="custom_points"
+               value="{{ form.get('custom_points', '12, 10, 8, 7, 6, 5, 4, 3, 2, 1') if form else '12, 10, 8, 7, 6, 5, 4, 3, 2, 1' }}">
+        {% for name, label, minimum, default in [
+            ('total_points', 'Points', 1, ''),
+            ('max_items', 'Max songs', 1, ''),
+            ('min_items', 'Min songs', 0, 1),
+            ('max_points_per_item', 'Max per song', 1, ''),
+            ('min_points_per_item', 'Min per song', 1, 1)
+        ] %}
+        <label for="{{ name }}" {% if name in ['total_points', 'min_items', 'min_points_per_item'] %}class="req"{% endif %}
+               data-pool-setting hidden>{{ label }}</label>
+        <input type="number" id="{{ name }}" name="{{ name }}" min="{{ minimum }}"
+               max="2147483647" step="1" data-pool-setting hidden disabled
+               value="{{ form.get(name, default) if form else default }}">
+        {% endfor %}
+        <label for="require_all_points" data-pool-setting hidden>Exhaustive</label>
+        <input type="checkbox" id="require_all_points" name="require_all_points"
+               data-pool-setting hidden disabled
+               {% if not form or form.get('require_all_points') %}checked{% endif %}>
+    </fieldset>
+    <button type="submit" name="action" value="save">{{ 'Save' if event else 'Create event' }}</button>
+</form>
+{% if event %}
+<p>Voting is {{ 'open' if event.voting_open else 'closed' }}.</p>
+<form method="POST">
+    <button type="submit" name="action" value="{{ 'close' if event.voting_open else 'open' }}">{{ 'Close voting' if event.voting_open else 'Open voting' }}</button>
+</form>
+{% endif %}
+<script>updatePointFields();</script>
+{% endblock %}

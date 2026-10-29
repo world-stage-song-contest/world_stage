@@ -2,7 +2,7 @@ import datetime
 from collections import defaultdict
 from typing import Any
 
-from flask import Blueprint, make_response, request, url_for
+from flask import Blueprint, make_response, redirect, request, url_for
 
 from ..db import fetchone, get_db
 from ..utils import (
@@ -158,7 +158,7 @@ def index():
     cursor = db.cursor()
 
     cursor.execute("""
-        SELECT show.id, show.show_name AS name,
+        SELECT show.id, show.show_type, show.show_name AS name,
                COALESCE(national_final.short_name || '-', '') || show.short_name AS short_name,
                show.year_id AS year, show.voting_opens, show.voting_closes,
                show.predictions_close, show.date,
@@ -185,7 +185,9 @@ def index():
         if row["voting_closes"]:
             left = row["voting_closes"] - dt_now()
         pred_deadline = row["predictions_close"] or row["voting_closes"]
-        predictions_open = not pred_deadline or pred_deadline >= dt_now()
+        predictions_open = row["show_type"] != "ws250" and (
+            not pred_deadline or pred_deadline >= dt_now()
+        )
         if row["special_short_name"]:
             parent_name = row["special_name"]
             url_short = f"{row['special_short_name']}-{row['short_name']}"
@@ -210,7 +212,13 @@ def index():
             {
                 "id": row["id"],
                 "name": row["name"],
+                "show_type": row["show_type"],
                 "short_name": url_short,
+                "vote_url": (
+                    url_for("world_stage_250.vote", event_id=row["id"])
+                    if row["show_type"] == "ws250"
+                    else url_for("vote.vote", show=url_short)
+                ),
                 "voting_opens": row["voting_opens"],
                 "voting_closes": row["voting_closes"],
                 "predictions_open": predictions_open,
@@ -239,6 +247,9 @@ def vote(show: str, user: tuple[int, str]):
 
     if not show_data or not show_data.id:
         return render_template("error.html", error="Show not found"), 404
+
+    if show_data.local_short_name == "ws250":
+        return redirect(url_for("world_stage_250.vote", event_id=show_data.id))
 
     if (
         show_data.national_final_id is not None
@@ -352,6 +363,8 @@ def ballot_rules(show: str, user: tuple[int, str]):
     show_data = get_show_id(show)
     if not show_data or not show_data.id:
         return {"error": "Show not found"}, 404
+    if show_data.local_short_name == "ws250":
+        return {"error": "Show not found"}, 404
     if (
         show_data.national_final_id is not None
         and show_data.national_final_status != "voting"
@@ -406,6 +419,9 @@ def vote_post(show: str, user: tuple[int, str]):
 
     if not show_data or not show_data.id:
         return render_template("error.html", error="Show not found"), 404
+
+    if show_data.local_short_name == "ws250":
+        return redirect(url_for("world_stage_250.vote", event_id=show_data.id), code=307)
 
     if (
         show_data.national_final_id is not None
@@ -518,6 +534,10 @@ def predict(show: str, user: tuple[int, str]):
     show_data = get_show_id(show)
     if not show_data or not show_data.id:
         return render_template("error.html", error="Show not found"), 404
+    if show_data.local_short_name == "ws250":
+        return render_template(
+            "error.html", error="Predictions are not available for this show"
+        ), 404
 
     # Predictions close at predictions_close if set, otherwise fall back to voting_closes.
     pred_deadline = show_data.predictions_close or show_data.voting_closes
@@ -589,6 +609,10 @@ def predict_post(show: str, user: tuple[int, str]):
     show_data = get_show_id(show)
     if not show_data or not show_data.id:
         return render_template("error.html", error="Show not found"), 404
+    if show_data.local_short_name == "ws250":
+        return render_template(
+            "error.html", error="Predictions are not available for this show"
+        ), 404
 
     pred_deadline = show_data.predictions_close or show_data.voting_closes
     if (

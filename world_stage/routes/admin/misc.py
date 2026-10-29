@@ -192,6 +192,7 @@ def predictions_index():
         FROM show
         JOIN show_types ON show_types.id = show.show_type
         LEFT JOIN prediction_set ON prediction_set.show_id = show.id
+        WHERE show.show_type <> 'ws250'
         GROUP BY show.id, show.show_name, show.short_name, show.year_id,
                  show_types.sort_order
         ORDER BY show.year_id DESC, show_types.sort_order,

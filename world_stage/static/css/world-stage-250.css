@@ -1,0 +1,99 @@
+.world-stage-250-form {
+    width: min(100%, 52rem);
+}
+
+.world-stage-250-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+}
+
+.world-stage-250-filters > div {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 10rem;
+}
+
+.world-stage-250-filters select {
+    width: 100%;
+}
+
+.world-stage-250-songs {
+    display: flex;
+    flex-direction: column;
+    list-style: none;
+    padding: 0;
+}
+
+.world-stage-250-songs > li {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 0;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.world-stage-250-song-details {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.world-stage-250-songs .flag {
+    flex-shrink: 0;
+}
+
+.world-stage-250-song-details > span {
+    display: block;
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+
+.world-stage-250-score {
+    min-width: 5rem;
+    font-weight: bold;
+}
+
+.world-stage-250-song-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+.world-stage-250-song-controls input {
+    width: 5rem;
+}
+
+#world-stage-250-matches {
+    max-height: 28rem;
+    overflow-y: auto;
+}
+
+@media (max-width: 600px) {
+    .world-stage-250-form > fieldset.grid-3 {
+        grid-template-columns: max-content 1fr;
+    }
+
+    .world-stage-250-form > fieldset.grid-3 > label {
+        grid-column: 1 / -1;
+        text-align: left;
+    }
+
+    .world-stage-250-form > fieldset.grid-3 > input,
+    .world-stage-250-form > fieldset.grid-3 > select {
+        box-sizing: border-box;
+        min-width: 0;
+        width: 100%;
+    }
+
+    .world-stage-250-songs > li {
+        flex-wrap: wrap;
+    }
+
+    .world-stage-250-song-controls {
+        justify-content: flex-end;
+        width: 100%;
+    }
+}

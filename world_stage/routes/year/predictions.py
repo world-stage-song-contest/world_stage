@@ -29,6 +29,9 @@ def special_predictions(
     if not show_data:
         return render_template("error.html", error="Show not found"), 404
 
+    if show_data.local_short_name == "ws250":
+        return render_template("error.html", error="Predictions are not available for WS 250"), 404
+
     elevated = can_view_early_results(show_data, user, permissions)
     if show_data.status != "full" and not elevated:
         return render_template(
@@ -445,6 +448,9 @@ def show_predictions(year: int, show: str, user, permissions: UserPermissions):
 
     if not show_data:
         return render_template("error.html", error="Show not found"), 404
+
+    if show_data.local_short_name == "ws250":
+        return render_template("error.html", error="Predictions are not available for WS 250"), 404
 
     elevated = can_view_early_results(show_data, user, permissions)
     if show_data.status != "full" and not elevated:

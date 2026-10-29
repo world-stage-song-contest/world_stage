@@ -1,6 +1,7 @@
 import unicodedata
 import urllib.parse
 from collections import Counter, defaultdict
+from datetime import UTC
 from typing import Literal, overload
 
 from flask import Blueprint, request, url_for
@@ -25,8 +26,8 @@ from .member import playlists_for_user
 bp = Blueprint("user", __name__, url_prefix="/user")
 
 VOTE_HISTORY_PAGE_SIZE = 24
-VOTE_HISTORY_EDITIONS = ("normal", "special", "national-final")
-VOTE_HISTORY_DEFAULT_EDITIONS = ("normal", "special")
+VOTE_HISTORY_EDITIONS = ("normal", "special", "national-final", "ws250")
+VOTE_HISTORY_DEFAULT_EDITIONS = ("normal", "special", "ws250")
 VOTE_HISTORY_ROUNDS = ("sf", "sc", "f")
 VOTE_HISTORY_STATUSES = ("full", "partial")
 LISTEN_HISTORY_PAGE_SIZE = 50
@@ -60,12 +61,17 @@ def _vote_history_filters() -> tuple[
     if "national-final" in editions:
         edition_conditions.append("show.national_final_id IS NOT NULL")
 
-    conditions = [
-        f"({' OR '.join(edition_conditions)})" if edition_conditions else "FALSE",
-        "show.show_type = ANY(%s)" if rounds else "FALSE",
-    ]
-    parameters = [list(rounds)] if rounds else []
-    return editions, rounds, " AND ".join(conditions), parameters
+    conditions = []
+    parameters = []
+    if edition_conditions and rounds:
+        conditions.append(
+            f"(({' OR '.join(edition_conditions)}) AND show.show_type = ANY(%s))"
+        )
+        parameters.append(list(rounds))
+    if "ws250" in editions:
+        conditions.append("show.show_type = 'ws250'")
+    sql = f"({' OR '.join(conditions)})" if conditions else "FALSE"
+    return editions, rounds, sql, parameters
 
 
 def _vote_history_statuses() -> tuple[str, ...]:
@@ -96,7 +102,11 @@ def _vote_history_years(cursor) -> list[int]:
     cursor.execute(
         """
         SELECT id FROM year
-        WHERE id > 0 AND status IN ('closed', 'ongoing')
+        WHERE id > 0 AND (
+            status IN ('closed', 'ongoing') OR EXISTS (
+                SELECT 1 FROM show WHERE show.year_id = year.id AND show.show_type = 'ws250'
+            )
+        )
         ORDER BY id
         """
     )
@@ -428,6 +438,7 @@ def _fetch_entries(cursor, voter_id: int, where_sql: str, where_val, *, revote=F
         JOIN show sh ON song_show.show_id = sh.id
                     AND sh.status = 'full'
                     AND sh.national_final_id IS NULL
+                    AND sh.show_type <> 'ws250'
         JOIN country ON song.country_id = country.id
         LEFT JOIN year ON sh.year_id = year.id
         {vote_set_join}
@@ -473,6 +484,7 @@ def _votes_by_country(cursor, user_id: int, username: str, *, revote=False):
         JOIN show sh ON sh.id = song_show.show_id
                     AND sh.status = 'full'
                     AND sh.national_final_id IS NULL
+                    AND sh.show_type <> 'ws250'
         JOIN vote_set history_vote_set
           ON history_vote_set.show_id = sh.id
          AND history_vote_set.voter_id = %s
@@ -530,6 +542,7 @@ def _votes_by_user(cursor, user_id: int, username: str, *, revote=False):
         JOIN show sh ON sh.id = song_show.show_id
                     AND sh.status = 'full'
                     AND sh.national_final_id IS NULL
+                    AND sh.show_type <> 'ws250'
         JOIN vote_set history_vote_set
           ON history_vote_set.show_id = sh.id
          AND history_vote_set.voter_id = %s
@@ -634,6 +647,7 @@ def _medal_table(cursor, user_id: int, username: str, *, revote=False):
         ) WITH ORDINALITY AS point(score, place) ON point.score::integer = vote.score
         WHERE sh.status = 'full' {revote_filter} {final_filter}
           AND sh.national_final_id IS NULL
+          AND sh.show_type <> 'ws250'
         GROUP BY country.id, country.name
         ORDER BY first DESC, second DESC, third DESC, fourth DESC, fifth DESC,
                  votings ASC, country.name ASC
@@ -665,6 +679,8 @@ def _load_vote_history_points(cursor, votes: list[dict], *, unredacted: bool) ->
         SELECT vote.vote_set_id, vote.score AS pts,
                data.title, data.artist,
                song.country_id AS code, country.name, song.id,
+               song.year_id, COALESCE(song.entry_number, 1) AS entry_number,
+               song_year.special_name, song_year.special_short_name,
                source_show.short_name AS source_short_name,
                source_show.status AS source_status,
                final_membership.song_id IS NOT NULL AS in_final,
@@ -674,6 +690,7 @@ def _load_vote_history_points(cursor, votes: list[dict], *, unredacted: bool) ->
         JOIN vote_set ON vote_set.id = vote.vote_set_id
         JOIN show AS source_show ON source_show.id = vote_set.show_id
         JOIN song ON song.id = vote.song_id
+        JOIN year AS song_year ON song_year.id = song.year_id
         JOIN LATERAL (
             SELECT song_data.title,
                    artist_credit_name(song_data.artist_credit_set_id) AS artist,
@@ -718,7 +735,7 @@ def _load_vote_history_points(cursor, votes: list[dict], *, unredacted: bool) ->
 
     for row in cursor.fetchall():
         in_hidden_show = False
-        if row["source_short_name"] != "f":
+        if row["source_short_name"] not in {"f", "ws250"}:
             if row["in_final"]:
                 row["class"] = "qualifier f-qualifier"
                 in_hidden_show = row["source_status"] == "partial"
@@ -742,6 +759,7 @@ def _load_vote_history_points(cursor, votes: list[dict], *, unredacted: bool) ->
 
     for vote in votes:
         vote["points"] = points_by_vote_set[vote["id"]]
+
 
 
 def _load_revote_history_points(cursor, votes: list[dict]) -> None:
@@ -917,7 +935,8 @@ def votes(username: str, user: tuple[int, str] | None, permissions: UserPermissi
     cursor.execute(
         f"""
         SELECT vote_set.id, vote_set.show_id, account.username, nickname, country_id,
-               show.show_name, show.short_name, show.date, show.year_id, show.status,
+               show.show_name,
+               show.show_type, show.short_name, show.date, show.year_id, show.status,
                year.special_name, year.special_short_name,
                national_final.name AS national_final_name,
                national_final.short_name AS national_final_short_name
@@ -952,13 +971,17 @@ def votes(username: str, user: tuple[int, str] | None, permissions: UserPermissi
             "nickname": row["nickname"] or username,
             "code": row["country_id"],
             "show_name": row["show_name"],
+            "show_type": row["show_type"],
             "short_name": (
                 f"{row['national_final_short_name']}-{row['short_name']}"
                 if row["national_final_short_name"]
                 else row["short_name"]
             ),
             "status": row["status"],
-            "date": row["date"],
+            "date": (
+                row["date"].astimezone(UTC).date()
+                if row["show_type"] == "ws250" and row["date"] else row["date"]
+            ),
             "year": row["year_id"],
             "special_name": row["special_name"],
             "special_short_name": row["special_short_name"],

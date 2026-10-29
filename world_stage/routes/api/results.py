@@ -27,6 +27,13 @@ def _result_permissions() -> UserPermissions:
 def _public_access(show, year_status: str, permissions: UserPermissions):
     if permissions.can_view_early_results:
         return "full", None
+    if show.local_short_name == "ws250":
+        voting_open = show.voting_opens and show.voting_opens <= dt_now() and (
+            show.voting_closes is None or show.voting_closes >= dt_now()
+        )
+        if show.status != "full" or voting_open:
+            return None, err(ErrorID.FORBIDDEN, "Results are not published for this show")
+        return "full", None
     if year_status == "open":
         return None, err(ErrorID.FORBIDDEN, "Results are not published for an open year")
     if show.status == "none":

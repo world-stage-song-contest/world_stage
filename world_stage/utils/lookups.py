@@ -234,7 +234,7 @@ def get_year_shows(year: int, pattern: str = "") -> list[dict]:
         """
         SELECT show.show_name, show.short_name FROM show
         JOIN show_types ON show_types.id = show.show_type
-        WHERE year_id = %s AND national_final_id IS NULL
+        WHERE year_id = %s AND national_final_id IS NULL AND NOT show.hidden
           AND LOWER(short_name) LIKE LOWER(%s)
         ORDER BY show_types.sort_order, show.show_number NULLS FIRST, show.id
     """,

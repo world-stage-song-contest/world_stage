@@ -99,7 +99,7 @@ def _eligible_show(year_key: str, short_name: str):
         return None, None, (render_template("error.html", error="Year not found"), 404)
 
     show = get_show_id(short_name, year["id"])
-    if not show or not show.id:
+    if not show or not show.id or show.local_short_name == "ws250":
         return None, None, (render_template("error.html", error="Show not found"), 404)
 
     cursor = get_db().cursor()

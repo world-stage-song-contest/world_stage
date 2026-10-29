@@ -60,6 +60,7 @@ def home(user: tuple[int, str] | None, permissions: UserPermissions):
             WHERE show.voting_opens <= CURRENT_TIMESTAMP
               AND (show.voting_closes IS NULL OR show.voting_closes >= CURRENT_TIMESTAMP)
               AND show.national_final_id IS NULL
+              AND NOT show.hidden
               AND song.submitter_id = %s
               AND NOT EXISTS (
                   SELECT 1

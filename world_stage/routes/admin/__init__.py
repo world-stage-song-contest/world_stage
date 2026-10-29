@@ -9,6 +9,7 @@ from . import (  # noqa: F401 — importing the modules registers their routes o
     move,
     recap,
     verifications,
+    world_stage_250,
 )
 from .common import bp
 

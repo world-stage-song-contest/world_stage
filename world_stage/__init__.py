@@ -394,12 +394,14 @@ def create_app(config: dict | None = None) -> Flask:
         session,
         user,
         vote,
+        world_stage_250,
         year,
     )
     from .routes import scrobble as scrobble_routes
 
     app.register_blueprint(index.bp)
     app.register_blueprint(vote.bp)
+    app.register_blueprint(world_stage_250.bp)
     app.register_blueprint(results.bp)
     app.register_blueprint(session.bp)
     app.register_blueprint(member.bp)

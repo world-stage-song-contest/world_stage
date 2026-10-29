@@ -53,6 +53,71 @@
     {% endif %}
 {% endmacro %}
 
+{% macro results_table(items, kind) %}
+<div class="sticky-header-table-container">
+    <table class="results-table sticky-header-table sortable song-table hide-runner-up hide-gap hide-third years-table">
+        <thead>
+            <tr>
+                <th>{{ 'Special' if kind == 'special' else 'Year' }}</th>
+                <th>Winner</th>
+                <th class="artist">Artist</th>
+                <th class="detail-col">Language</th>
+                <th>Pts</th>
+                <th class="percent">Pct</th>
+                <th class="detail-col">Submitter</th>
+                <th class="runner-up-col podium-start">Runner-up</th>
+                <th class="runner-up-col">Pts</th>
+                <th class="percent runner-up-col">Pct</th>
+                <th class="gap-col runner-up-col">Gap</th>
+                <th class="percent gap-col runner-up-col">%&nbsp;Gap</th>
+                <th class="third-col podium-start">Third</th>
+                <th class="third-col">Pts</th>
+                <th class="percent third-col">Pct</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for item in items %}
+        {% set winner = item.winner %}
+        {% if kind == 'special' %}
+            {% set label = item.special_name %}
+            {% set item_url = url_for('year.special', short_name=item.special_short_name) %}
+        {% elif kind == 'ws250' %}
+            {% set label = item.year_id %}
+            {% set item_url = url_for('world_stage_250.results', event_id=item.id) if item.status == 'full' and not item.voting_open else none %}
+        {% else %}
+            {% set label = item.id %}
+            {% set item_url = url_for('year.year', year=item.id) %}
+        {% endif %}
+            <tr data-value="{{ loop.index }}">
+                <td class="year"{% if kind == 'special' %} data-value="{{ loop.index }}"{% endif %}>
+                    {% if item_url %}<a href="{{ item_url }}"><b>{{ label }}</b></a>{% else %}<b>{{ label }}</b>{% endif %}
+                </td>
+                {% if kind == 'year' and item.status == 'ongoing' %}
+                <td colspan="14" class="ongoing-shows">
+                    {% for show in item.shows %}
+                    <a href="{{ url_for('year.results', year=item.id, show=show.short_name) }}">{{ show.show_name }}</a>{{ ', ' if not loop.last }}
+                    {% endfor %}
+                </td>
+                {% elif kind == 'ws250' and item.voting_open %}
+                <td colspan="14" class="ongoing-shows"><a href="{{ url_for('world_stage_250.vote', event_id=item.id) }}">Vote</a></td>
+                {% elif winner %}
+                <td>{{ podium_song(winner) }}</td>
+                <td class="artist"><div class="song-artist">{{ artist_links(winner) }}</div></td>
+                <td class="language detail-col">{{ language_links(winner.languages) }}</td>
+                <td class="points">{{ winner.vote_data.sum }}</td>
+                <td class="percent">{{ winner.vote_data.pct() }}</td>
+                <td class="submitter detail-col">{{ submitter_link(winner.submitter) }}</td>
+                {{ podium_cells(item) }}
+                {% else %}
+                <td colspan="14"></td>
+                {% endif %}
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endmacro %}
+
 <h2>Upcoming years</h2>
 <div class="year-container">
     {% for year in upcoming %}
@@ -85,96 +150,13 @@
     </span>
 </div>
 
-<div class="sticky-header-table-container">
-    <table class="results-table sticky-header-table sortable song-table hide-runner-up hide-gap hide-third years-table">
-        <thead>
-            <tr>
-                <th>Year</th>
-                <th>Winner</th>
-                <th class="artist">Artist</th>
-                <th class="detail-col">Language</th>
-                <th>Pts</th>
-                <th class="percent">Pct</th>
-                <th class="detail-col">Submitter</th>
-                <th class="runner-up-col podium-start">Runner-up</th>
-                <th class="runner-up-col">Pts</th>
-                <th class="percent runner-up-col">Pct</th>
-                <th class="gap-col runner-up-col">Gap</th>
-                <th class="percent gap-col runner-up-col">%&nbsp;Gap</th>
-                <th class="third-col podium-start">Third</th>
-                <th class="third-col">Pts</th>
-                <th class="percent third-col">Pct</th>
-            </tr>
-        </thead>
-        <tbody>
-        {% for year in years %}
-        {% set winner = year.winner %}
-            <tr data-value="{{ loop.index }}">
-                <td class="year"><a href="{{ url_for('year.year', year=year.id) }}"><b>{{ year.id }}</b></a></td>
-                {% if year.status == 'ongoing' %}
-                <td colspan="10" class="ongoing-shows">
-                    {% for show in year.shows %}
-                    <a href="{{ url_for('year.results', year=year.id, show=show.short_name) }}">{{ show.show_name }}</a>{{ ', ' if not loop.last }}
-                    {% endfor %}
-                </td>
-                {% elif winner %}
-                <td>{{ podium_song(winner) }}</td>
-                <td class="artist"><div class="song-artist">{{ artist_links(winner) }}</div></td>
-                <td class="language detail-col">{{ language_links(winner.languages) }}</td>
-                <td class="points">{{ winner.vote_data.sum }}</td>
-                <td class="percent">{{ winner.vote_data.pct() }}</td>
-                <td class="submitter detail-col">{{ submitter_link(winner.submitter) }}</td>
-                {{ podium_cells(year) }}
-                {% else %}
-                <td colspan="10"></td>
-                {% endif %}
-            </tr>
-        {% endfor %}
-        </tbody>
-    </table>
-</div>
+{{ results_table(years, 'year') }}
 
 <h2>Specials</h2>
-<div class="sticky-header-table-container">
-    <table class="results-table sticky-header-table sortable song-table hide-runner-up hide-gap hide-third years-table">
-        <thead>
-            <tr>
-                <th>Special</th>
-                <th>Winner</th>
-                <th class="artist">Artist</th>
-                <th class="detail-col">Language</th>
-                <th>Pts</th>
-                <th class="percent">Pct</th>
-                <th class="detail-col">Submitter</th>
-                <th class="runner-up-col podium-start">Runner-up</th>
-                <th class="runner-up-col">Pts</th>
-                <th class="percent runner-up-col">Pct</th>
-                <th class="gap-col runner-up-col">Gap</th>
-                <th class="percent gap-col runner-up-col">%&nbsp;Gap</th>
-                <th class="third-col podium-start">Third</th>
-                <th class="third-col">Pts</th>
-                <th class="percent third-col">Pct</th>
-            </tr>
-        </thead>
-        <tbody>
-        {% for special in specials %}
-        {% set winner = special.winner %}
-            <tr data-value="{{ loop.index }}">
-                <td data-value="{{ loop.index }}" class="year"><a href="{{ url_for('year.special', short_name=special.special_short_name) }}"><b>{{ special.special_name }}</b></a></td>
-                {% if winner %}
-                <td>{{ podium_song(winner) }}</td>
-                <td class="artist"><div class="song-artist">{{ artist_links(winner) }}</div></td>
-                <td class="language detail-col">{{ language_links(winner.languages) }}</td>
-                <td class="points">{{ winner.vote_data.sum }}</td>
-                <td class="percent">{{ winner.vote_data.pct() }}</td>
-                <td class="submitter detail-col">{{ submitter_link(winner.submitter) }}</td>
-                {{ podium_cells(special) }}
-                {% else %}
-                <td colspan="10"></td>
-                {% endif %}
-            </tr>
-        {% endfor %}
-        </tbody>
-    </table>
-</div>
+{{ results_table(specials, 'special') }}
+
+{% if world_stage_250 %}
+<h2 id="world-stage-250">World Stage 250</h2>
+{{ results_table(world_stage_250, 'ws250') }}
+{% endif %}
 {% endblock %}

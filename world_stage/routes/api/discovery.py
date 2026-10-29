@@ -130,6 +130,7 @@ def open_votings():
         LEFT JOIN national_final ON national_final.id = show.national_final_id
         LEFT JOIN vote_set ON vote_set.show_id = show.id AND vote_set.result_mode = 'official'
         WHERE show.voting_opens <= CURRENT_TIMESTAMP
+          AND show.show_type <> 'ws250'
           AND (show.voting_closes IS NULL OR show.voting_closes >= CURRENT_TIMESTAMP)
           AND (national_final.id IS NULL OR national_final.status = 'voting')
         GROUP BY show.id, year.id, national_final.id, show_types.sort_order

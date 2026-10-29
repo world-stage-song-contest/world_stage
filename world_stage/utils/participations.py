@@ -38,6 +38,7 @@ def get_double_entry_stats(user_id: int) -> DoubleEntryStats:
               AND vote_set.result_mode = 'official'
               AND show.year_id >= 1995
               AND show.national_final_id IS NULL
+              AND NOT show.hidden
             GROUP BY show.year_id
         ),
         show_years AS (
@@ -45,6 +46,7 @@ def get_double_entry_stats(user_id: int) -> DoubleEntryStats:
             FROM show
             WHERE show.year_id >= 1995
               AND show.national_final_id IS NULL
+              AND NOT show.hidden
             GROUP BY show.year_id
         ),
         participation_years AS (

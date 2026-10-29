@@ -1,0 +1,54 @@
+{% extends "vote/vote.html" %}
+{% block headercontents %}
+{{ super() }}
+<link rel="stylesheet" href="{{ static('css/world-stage-250.css') }}">
+<script src="{{ static('js/world-stage-250.js') }}" defer></script>
+{% endblock %}
+{% block navigation %}
+<a class="nav-item" href="{{ url_for('world_stage_250.index') }}">World Stage 250</a>
+{% endblock %}
+{% block voting_country_description %}The flag you want to vote under. You can choose any country.{% endblock %}
+{% block vote_form_attributes %} class="world-stage-250-form"{% endblock %}
+{% block song_selection %}
+<fieldset id="world-stage-250-ballot">
+    <legend>Songs</legend>
+    {% if point_system.kind == 'pool' %}
+    <output id="pool-remaining" data-total="{{ point_system.metadata.total_points }}">
+        <span id="pool-remaining-value">{{ point_system.metadata.total_points }}</span>
+        <span id="pool-remaining-label">points available</span>
+    </output>
+    {% endif %}
+    <ol id="world-stage-250-selection" class="world-stage-250-songs" aria-label="Selected songs"></ol>
+    <p id="world-stage-250-selection-status" role="status"></p>
+    <div class="world-stage-250-filters">
+        <div>
+            <label for="song-year">Year</label>
+            <select id="song-year">
+                <option value="">All years</option>
+                {% for song_year in song_years %}
+                <option value="{{ song_year.id }}">{{ song_year.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="song-country">Country</label>
+            <select id="song-country">
+                <option value="">All countries</option>
+                {% for song_country in song_countries %}
+                <option value="{{ song_country.id }}" data-years="{{ song_country.years|join(',') }}">{{ song_country.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+    </div>
+    <p id="world-stage-250-song-status" role="status"></p>
+    <ul id="world-stage-250-matches" class="world-stage-250-songs" aria-label="Matching songs"></ul>
+    <script id="world-stage-250-data" type="application/json">{{ {
+        'kind': point_system.kind,
+        'metadata': point_system.metadata,
+        'points': points,
+        'selected': selected_songs,
+        'songsUrl': songs_url
+    }|tojson }}</script>
+</fieldset>
+{% endblock %}
+{% block recap %}{% endblock %}

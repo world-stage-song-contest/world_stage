@@ -604,7 +604,8 @@ $$;
 
 CREATE OR REPLACE FUNCTION valid_point_system_metadata(p_kind text, p_metadata jsonb)
 RETURNS boolean
-LANGUAGE plpgsql IMMUTABLE AS $$
+LANGUAGE plpgsql IMMUTABLE
+SET search_path = pg_catalog, public AS $$
 DECLARE
     value jsonb;
     key text;
@@ -767,7 +768,8 @@ CREATE TABLE IF NOT EXISTS show_types (
 INSERT INTO show_types (id, name, sort_order) VALUES
     ('sf', 'Semi-Final', 1),
     ('sc', 'Repechage', 2),
-    ('f', 'Final', 3)
+    ('f', 'Final', 3),
+    ('ws250', 'World Stage 250', 4)
 ON CONFLICT (id) DO UPDATE
 SET name = EXCLUDED.name, sort_order = EXCLUDED.sort_order;
 
@@ -783,6 +785,7 @@ CREATE TABLE IF NOT EXISTS show (
     show_type text NOT NULL
         REFERENCES show_types (id) ON UPDATE RESTRICT ON DELETE RESTRICT,
     show_number smallint,
+    hidden boolean NOT NULL DEFAULT false,
     short_name text GENERATED ALWAYS AS (
         show_type || COALESCE(show_number::text, '')
     ) STORED,
@@ -791,6 +794,7 @@ CREATE TABLE IF NOT EXISTS show (
             WHEN 'f' THEN 'Final'
             WHEN 'sf' THEN 'Semi-Final'
             WHEN 'sc' THEN 'Repechage'
+            WHEN 'ws250' THEN COALESCE(metadata->>'name', 'World Stage 250')
         END || COALESCE(' ' || show_number::text, '')
     ) STORED,
     voting_opens timestamptz,
@@ -803,6 +807,10 @@ CREATE TABLE IF NOT EXISTS show (
         REFERENCES national_final (id) ON UPDATE RESTRICT ON DELETE RESTRICT,
     CONSTRAINT show_number_check CHECK (
         show_number IS NULL OR (show_type = 'sf' AND show_number > 0)
+    ),
+    CONSTRAINT show_ws250_year_check CHECK (
+        show_type <> 'ws250' OR (year_id IS NOT NULL AND year_id > 0
+            AND point_system_id IS NOT NULL AND national_final_id IS NULL)
     )
 );
 
@@ -849,6 +857,13 @@ DECLARE
     target_year bigint;
     target_nf bigint;
 BEGIN
+    IF EXISTS (
+        SELECT 1 FROM show
+        WHERE id IN (NEW.source_show_id, NEW.target_show_id) AND show_type = 'ws250'
+    ) THEN
+        RAISE EXCEPTION 'World Stage 250 cannot have show progression';
+    END IF;
+
     SELECT year_id, national_final_id INTO source_year, source_nf
     FROM show WHERE id = NEW.source_show_id;
     SELECT year_id, national_final_id INTO target_year, target_nf
@@ -1479,7 +1494,7 @@ BEGIN
     IF NEW.status = 'closed' AND OLD.status IS DISTINCT FROM 'closed' THEN
         UPDATE show
         SET revote_eligible_at = COALESCE(revote_eligible_at, CURRENT_TIMESTAMP)
-        WHERE year_id = NEW.id AND status = 'full';
+        WHERE year_id = NEW.id AND status = 'full' AND show_type <> 'ws250';
     END IF;
     RETURN NEW;
 END;
@@ -1488,7 +1503,8 @@ $$ LANGUAGE plpgsql;
 CREATE OR REPLACE FUNCTION mark_revote_eligibility_for_full_show()
 RETURNS TRIGGER AS $$
 BEGIN
-    IF NEW.status = 'full' AND NEW.revote_eligible_at IS NULL
+    IF NEW.show_type <> 'ws250'
+       AND NEW.status = 'full' AND NEW.revote_eligible_at IS NULL
        AND EXISTS (
            SELECT 1 FROM year WHERE id = NEW.year_id AND status = 'closed'
        ) THEN
@@ -1542,6 +1558,7 @@ RETURNS TABLE (
 ) AS $$
 DECLARE
     v_ruleset text;
+    v_ws250 boolean;
     v_revote_ruleset text;
     v_max_score integer;
     v_min_score integer;
@@ -1558,6 +1575,7 @@ BEGIN
     END IF;
 
     SELECT
+        sh.show_type = 'ws250',
         sh.voting_ruleset_version,
         sh.revote_ruleset_version,
         p.max_score,
@@ -1565,7 +1583,7 @@ BEGIN
         CASE WHEN p.kind = 'pool'
              THEN COALESCE((p.metadata->>'min_points_per_item')::integer, 1) ELSE 1 END,
         sh.national_final_id
-    INTO v_ruleset, v_revote_ruleset, v_max_score, v_scored_positions,
+    INTO v_ws250, v_ruleset, v_revote_ruleset, v_max_score, v_scored_positions,
          v_min_score, v_national_final_id
     FROM show sh
     JOIN point_system p ON p.id = sh.point_system_id
@@ -1573,6 +1591,24 @@ BEGIN
 
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Show % does not exist or has no configured points', p_show_id;
+    END IF;
+
+    IF v_ws250 THEN
+        IF NOT EXISTS (
+            SELECT 1 FROM current_song song
+            JOIN year ON year.id = song.year_id
+            WHERE song.id = p_song_id AND year.status = 'closed'
+              AND song.main_participant AND NOT song.is_placeholder
+              AND song.title IS NOT NULL AND song.artist_credit_set_id IS NOT NULL
+        ) THEN
+            RAISE EXCEPTION 'Song % is not eligible for World Stage 250', p_song_id;
+        END IF;
+        rule_kind := 'NORMAL';
+        rule_reason := NULL;
+        required_score := NULL;
+        score_cap := v_max_score;
+        RETURN NEXT;
+        RETURN;
     END IF;
 
     SELECT s.submitter_id, s.country_id
@@ -1744,6 +1780,7 @@ RETURNS TABLE (
 ) AS $$
 DECLARE
     v_ruleset text;
+    v_ws250 boolean;
     v_revote_ruleset text;
     v_max_score integer;
     v_min_score integer;
@@ -1755,6 +1792,7 @@ BEGIN
     END IF;
 
     SELECT
+        sh.show_type = 'ws250',
         sh.voting_ruleset_version,
         sh.revote_ruleset_version,
         p.max_score,
@@ -1762,7 +1800,7 @@ BEGIN
         CASE WHEN p.kind = 'pool'
              THEN COALESCE((p.metadata->>'min_points_per_item')::integer, 1) ELSE 1 END,
         sh.national_final_id
-    INTO v_ruleset, v_revote_ruleset, v_max_score, v_scored_positions,
+    INTO v_ws250, v_ruleset, v_revote_ruleset, v_max_score, v_scored_positions,
          v_min_score, v_national_final_id
     FROM show sh
     JOIN point_system p ON p.id = sh.point_system_id
@@ -1771,10 +1809,10 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Show % does not exist or has no configured points', p_show_id;
     END IF;
-    IF p_result_mode = 'revote' AND v_revote_ruleset <> 'v6' THEN
+    IF NOT v_ws250 AND p_result_mode = 'revote' AND v_revote_ruleset <> 'v6' THEN
         RAISE EXCEPTION 'Unsupported revote ruleset: %', v_revote_ruleset;
     END IF;
-    IF p_result_mode = 'official'
+    IF NOT v_ws250 AND p_result_mode = 'official'
        AND v_national_final_id IS NULL
        AND v_ruleset NOT IN ('v1', 'v2', 'v3', 'v4', 'v5') THEN
         RAISE EXCEPTION 'Unsupported voting ruleset: %', v_ruleset;
@@ -1831,6 +1869,7 @@ BEGIN
         vs.country_id,
         e.song_id,
         CASE
+            WHEN v_ws250 THEN 'NORMAL'
             WHEN (
                 p_result_mode = 'revote' OR v_national_final_id IS NOT NULL
             ) AND e.submitter_id = vs.voter_id
@@ -1863,6 +1902,7 @@ BEGIN
             ELSE 'NORMAL'
         END AS rule_kind,
         CASE
+            WHEN v_ws250 THEN NULL::text
             WHEN (
                 p_result_mode = 'revote' OR v_national_final_id IS NOT NULL
             ) AND e.submitter_id = vs.voter_id
@@ -1898,6 +1938,7 @@ BEGIN
             ELSE NULL
         END AS rule_reason,
         CASE
+            WHEN v_ws250 THEN NULL::integer
             WHEN p_result_mode = 'official'
               AND v_national_final_id IS NULL
               AND v_ruleset = 'v1'
@@ -1906,6 +1947,7 @@ BEGIN
             ELSE NULL
         END AS required_score,
         CASE
+            WHEN v_ws250 THEN v_max_score
             WHEN (
                 p_result_mode = 'revote' OR v_national_final_id IS NOT NULL
             ) AND e.submitter_id = vs.voter_id
@@ -1943,7 +1985,7 @@ BEGIN
 
     -- Match ballot_entry_rule's v1 configuration error, but only when the
     -- matrix actually contains a flag-country cell that requires one point.
-    IF p_result_mode = 'official'
+    IF NOT v_ws250 AND p_result_mode = 'official'
        AND v_national_final_id IS NULL
        AND v_ruleset = 'v1'
        AND NOT EXISTS (
@@ -1970,11 +2012,11 @@ CREATE OR REPLACE FUNCTION voting_ruleset_penalizes_non_voters(
     p_result_mode text
 )
 RETURNS boolean AS $$
-    SELECT CASE p_result_mode
+    SELECT CASE WHEN sh.show_type = 'ws250' THEN false ELSE CASE p_result_mode
         WHEN 'official' THEN official_rules.penalizes_non_voters
         WHEN 'revote' THEN revote_rules.penalizes_non_voters
         ELSE NULL
-    END
+    END END
     FROM show sh
     JOIN voting_ruleset official_rules
       ON official_rules.version = sh.voting_ruleset_version
@@ -2067,6 +2109,7 @@ CREATE OR REPLACE FUNCTION refresh_show_results_for_mode(
 RETURNS void AS $$
 DECLARE
     v_max_point integer;
+    v_ws250 boolean;
     v_system_sum bigint;
     v_penalizes_non_voters boolean;
     v_inserted integer;
@@ -2075,8 +2118,8 @@ BEGIN
         RAISE EXCEPTION 'Unknown result mode: %', p_result_mode;
     END IF;
 
-    SELECT p.max_score, p.total_points
-    INTO v_max_point, v_system_sum
+    SELECT p.max_score, p.total_points, sh.show_type = 'ws250'
+    INTO v_max_point, v_system_sum, v_ws250
     FROM show sh
     JOIN point_system p ON p.id = sh.point_system_id
     WHERE sh.id = p_show_id;
@@ -2097,6 +2140,8 @@ BEGIN
     entries AS MATERIALIZED (
         SELECT
             song.id AS song_id,
+            song.year_id AS source_year,
+            COALESCE(song.entry_number, 1) AS entry_number,
             song.country_id,
             data.submitter_id,
             c.name AS country_name,
@@ -2120,7 +2165,7 @@ BEGIN
             LIMIT 1
         ) data ON data.title IS NOT NULL
               AND data.artist_credit_set_id IS NOT NULL
-        JOIN country c ON c.id = song.country_id AND c.is_participating
+        JOIN country c ON c.id = song.country_id AND (v_ws250 OR c.is_participating)
         WHERE ss.show_id = p_show_id
     ),
     all_vote_sets AS MATERIALIZED (
@@ -2163,6 +2208,8 @@ BEGIN
             e.country_name,
             si.id AS show_id,
             e.song_id,
+            e.source_year,
+            e.entry_number,
             e.running_order,
             si.show_name,
             si.short_name,
@@ -2197,6 +2244,7 @@ BEGIN
             COALESCE(ec.score_cap, 0) AS adjusted_max_possible_points_calc,
             CASE
                 WHEN v_max_point IS NULL THEN 0
+                WHEN v_ws250 THEN v_max_point * (SELECT total_valid FROM totals)
                 WHEN si.year_id IS NULL OR si.year_id < 0 OR si.year_id >= 1979
                     THEN v_max_point * (SELECT total_valid FROM totals)
                 WHEN (si.year_id BETWEEN 1966 AND 1978)
@@ -2221,7 +2269,8 @@ BEGIN
         LEFT JOIN voters_by_country vbc ON vbc.country_id = e.country_id
         LEFT JOIN entry_caps ec ON ec.song_id = e.song_id
         GROUP BY
-            e.country_id, e.country_name, si.id, e.song_id, e.running_order,
+            e.country_id, e.country_name, si.id, e.song_id, e.source_year, e.entry_number,
+            e.running_order,
             e.penalty, e.revote_penalty, si.show_name, si.short_name,
             si.year_id, vbc.cnt, ec.score_cap
     ),
@@ -2233,6 +2282,10 @@ BEGIN
                     total_points DESC,
                     total_votes_received DESC,
                     countback_string DESC,
+                    CASE WHEN v_ws250 THEN source_year >= 0 END,
+                    CASE WHEN v_ws250 THEN abs(source_year) END,
+                    CASE WHEN v_ws250 THEN country_id END,
+                    CASE WHEN v_ws250 THEN entry_number END,
                     running_order ASC NULLS LAST,
                     song_id ASC
             ) AS place,
@@ -2330,7 +2383,7 @@ DECLARE
 BEGIN
     SELECT
         point.max_score,
-        rules.penalizes_non_voters
+        show.show_type <> 'ws250' AND rules.penalizes_non_voters
     INTO max_point, penalties_enabled
     FROM show
     JOIN point_system point ON point.id = show.point_system_id
@@ -2378,6 +2431,74 @@ BEGIN
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION sync_ws250_song(
+    p_show_id bigint, p_song_id bigint
+)
+RETURNS void AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM show WHERE id = p_show_id AND show_type = 'ws250'
+    ) THEN
+        RETURN;
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM vote
+        JOIN vote_set ON vote_set.id = vote.vote_set_id
+        WHERE vote_set.show_id = p_show_id AND vote.song_id = p_song_id
+    ) THEN
+        INSERT INTO song_show (show_id, song_id)
+        VALUES (p_show_id, p_song_id)
+        ON CONFLICT (song_id, show_id) DO NOTHING;
+    ELSE
+        DELETE FROM song_show WHERE show_id = p_show_id AND song_id = p_song_id;
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION sync_ws250_song_from_vote()
+RETURNS trigger AS $$
+DECLARE
+    v_show_id bigint;
+BEGIN
+    IF TG_OP <> 'INSERT' THEN
+        SELECT show_id INTO v_show_id FROM vote_set WHERE id = OLD.vote_set_id;
+        PERFORM sync_ws250_song(v_show_id, OLD.song_id);
+    END IF;
+    IF TG_OP <> 'DELETE' AND (
+        TG_OP <> 'UPDATE' OR NEW.vote_set_id IS DISTINCT FROM OLD.vote_set_id
+        OR NEW.song_id IS DISTINCT FROM OLD.song_id
+    ) THEN
+        SELECT show_id INTO v_show_id FROM vote_set WHERE id = NEW.vote_set_id;
+        PERFORM sync_ws250_song(v_show_id, NEW.song_id);
+    END IF;
+    RETURN COALESCE(NEW, OLD);
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION sync_ws250_songs_from_vote_set()
+RETURNS trigger AS $$
+DECLARE
+    v_song_id bigint;
+BEGIN
+    FOR v_song_id IN SELECT song_id FROM vote WHERE vote_set_id = NEW.id LOOP
+        PERFORM sync_ws250_song(OLD.show_id, v_song_id);
+        PERFORM sync_ws250_song(NEW.show_id, v_song_id);
+    END LOOP;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_maintain_ws250_song_on_vote ON vote;
+CREATE TRIGGER trg_maintain_ws250_song_on_vote
+    AFTER INSERT OR UPDATE OF vote_set_id, song_id OR DELETE ON vote
+    FOR EACH ROW EXECUTE FUNCTION sync_ws250_song_from_vote();
+
+DROP TRIGGER IF EXISTS trg_maintain_ws250_songs_on_vote_set ON vote_set;
+CREATE TRIGGER trg_maintain_ws250_songs_on_vote_set
+    AFTER UPDATE OF show_id ON vote_set
+    FOR EACH ROW WHEN (OLD.show_id IS DISTINCT FROM NEW.show_id)
+    EXECUTE FUNCTION sync_ws250_songs_from_vote_set();
 
 CREATE OR REPLACE FUNCTION queue_show_result_refresh(
     p_show_id bigint, p_result_mode text
@@ -2546,6 +2667,7 @@ BEGIN
         FROM show
         LEFT JOIN paths ON paths.source_show_id = show.id
         WHERE show.year_id = p_year_id AND show.national_final_id IS NULL
+          AND NOT show.hidden
         GROUP BY show.id, show.show_number
     ),
     tiered_shows AS (
@@ -2637,6 +2759,71 @@ BEGIN
     RETURN NEW;
 END;
 $func$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION trigger_queue_show_result_refresh_from_song()
+RETURNS trigger AS $$
+DECLARE
+    v_show_id bigint;
+BEGIN
+    FOR v_show_id IN SELECT show_id FROM song_show WHERE song_id = NEW.id LOOP
+        PERFORM queue_show_result_refresh(v_show_id, 'official');
+    END LOOP;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION trigger_queue_show_result_refresh_from_song_data()
+RETURNS trigger AS $$
+DECLARE
+    v_show_id bigint;
+BEGIN
+    FOR v_show_id IN SELECT show_id FROM song_show WHERE song_id = NEW.song_id LOOP
+        PERFORM queue_show_result_refresh(v_show_id, 'official');
+    END LOOP;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION trigger_queue_show_result_refresh_from_show()
+RETURNS trigger AS $$
+BEGIN
+    IF ROW(OLD.point_system_id, OLD.metadata, OLD.year_id, OLD.voting_ruleset_version,
+           OLD.revote_ruleset_version) IS DISTINCT FROM
+       ROW(NEW.point_system_id, NEW.metadata, NEW.year_id, NEW.voting_ruleset_version,
+           NEW.revote_ruleset_version) THEN
+        PERFORM queue_show_result_refresh(NEW.id, 'official');
+    END IF;
+    IF OLD.hidden IS DISTINCT FROM NEW.hidden OR OLD.year_id IS DISTINCT FROM NEW.year_id THEN
+        IF EXISTS (SELECT 1 FROM year WHERE id = OLD.year_id AND status = 'closed') THEN
+            PERFORM refresh_year_results(OLD.year_id);
+        END IF;
+        IF OLD.year_id IS DISTINCT FROM NEW.year_id
+           AND EXISTS (SELECT 1 FROM year WHERE id = NEW.year_id AND status = 'closed') THEN
+            PERFORM refresh_year_results(NEW.year_id);
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_queue_show_result_refresh_on_song ON song;
+CREATE TRIGGER trg_queue_show_result_refresh_on_song
+    AFTER UPDATE OF year_id, country_id, entry_number ON song
+    FOR EACH ROW
+    WHEN (ROW(OLD.year_id, OLD.country_id, OLD.entry_number) IS DISTINCT FROM
+          ROW(NEW.year_id, NEW.country_id, NEW.entry_number))
+    EXECUTE FUNCTION trigger_queue_show_result_refresh_from_song();
+
+DROP TRIGGER IF EXISTS trg_queue_show_result_refresh_on_song_data ON song_data;
+CREATE TRIGGER trg_queue_show_result_refresh_on_song_data
+    AFTER INSERT ON song_data
+    FOR EACH ROW EXECUTE FUNCTION trigger_queue_show_result_refresh_from_song_data();
+
+DROP TRIGGER IF EXISTS trg_queue_show_result_refresh_on_show ON show;
+CREATE TRIGGER trg_queue_show_result_refresh_on_show
+    AFTER UPDATE OF point_system_id, metadata, year_id, voting_ruleset_version,
+                    revote_ruleset_version, hidden ON show
+    FOR EACH ROW EXECUTE FUNCTION trigger_queue_show_result_refresh_from_show();
 
 -- Bias-page queries as set-returning SQL functions (per-show measure).
 -- See migration 20260701120000_bias_per_show_rewrite.sql for the full rationale.

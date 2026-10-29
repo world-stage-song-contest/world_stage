@@ -1,0 +1,44 @@
+{% from "base.html" import flag %}
+
+{% macro navigation(event, current) -%}
+    <a class="nav-item" href="{{ url_for('world_stage_250.index') }}">World Stage 250</a>
+    <span class="nav-separator"></span>
+    {% if current != 'summary' %}
+    <a class="nav-item" href="{{ url_for('world_stage_250.results', event_id=event.id) }}">Results Summary</a>
+    {% endif %}
+    {% if current != 'detailed' %}
+    <a class="nav-item" href="{{ url_for('world_stage_250.detailed_results', event_id=event.id) }}">Detailed Results</a>
+    {% endif %}
+    {% if event.voting_open %}
+    <a class="nav-item" href="{{ url_for('world_stage_250.vote', event_id=event.id) }}">Vote</a>
+    {% endif %}
+{%- endmacro %}
+
+{% macro year_link(song) -%}
+    {% if song.year.special_short_name %}
+    <a href="{{ url_for('year.special', short_name=song.year.special_short_name) }}">{{ song.year.special_name }}</a>
+    {% else %}
+    <a href="{{ url_for('year.year', year=song.year.id) }}">{{ song.year.id }}</a>
+    {% endif %}
+{%- endmacro %}
+
+{% macro song_link(song, podium=false) -%}
+    {% if song.year.special_short_name %}
+        {% set song_url = url_for('country.special_details', code=song.country.cc.lower(), special_short_name=song.year.special_short_name, entry_number=song.entry_number) %}
+    {% else %}
+        {% set song_url = url_for('country.details', code=song.country.cc.lower(), year=song.year.id, entry_number=song.entry_number) %}
+    {% endif %}
+    {% if podium %}
+    <a class="country" href="{{ song_url }}">
+        {{ flag(song.country.cc, 42, song.country.name, variant=song.country.flag_variant) }}
+        <span class="podium-titles">
+            <span class="podium-title" lang="{{ song.title_lang.str('Latn', song.country.cc) }}">{{ song.title }}</span>
+            {% if song.native_title %}
+            <bdi class="podium-title" lang="{{ song.native_lang.str(None, song.country.cc) }}">{{ song.native_title }}</bdi>
+            {% endif %}
+        </span>
+    </a>
+    {% else %}
+    <a class="col-truncate" title="{{ song.title }}" href="{{ song_url }}">{{ song.title }}</a>
+    {% endif %}
+{%- endmacro %}

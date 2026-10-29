@@ -101,6 +101,10 @@
     text-align: center;
 }
 
+#world-stage-250 {
+    margin-top: 2rem;
+}
+
 @media (max-width: 600px), (max-height: 600px) and (pointer: coarse) {
     .years-table .artist,
     .years-table .percent {

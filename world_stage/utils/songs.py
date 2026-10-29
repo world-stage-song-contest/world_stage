@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache, total_ordering
 from typing import LiteralString, Self
 
@@ -992,6 +992,44 @@ def get_show_result_entries(
     return songs
 
 
+def get_cached_show_results(
+    show_ids: list[int], *, result_mode: str = "official"
+) -> dict[int, list[Song]]:
+    if not show_ids:
+        return {}
+    cursor = get_db().cursor()
+    cursor.execute(
+        """
+        SELECT result.show_id, result.song_id, result.running_order,
+               result.total_points AS result_total_points,
+               result.total_votes_received AS result_total_votes,
+               result.point_distribution AS result_point_distribution,
+               result.max_pts AS result_max_pts, result.total_voters AS result_total_voters,
+               result.max_possible_points AS result_max_possible_points,
+               result.points_percentage AS result_points_percentage,
+               result.adjusted_max_possible_points AS result_adjusted_max_possible_points,
+               result.points_midpoint AS result_points_midpoint,
+               result.adjusted_points_percentage AS result_adjusted_points_percentage,
+               CASE WHEN result.result_mode = 'revote' THEN membership.revote_penalty
+                    ELSE membership.penalty END AS result_penalty
+        FROM country_show_results AS result
+        LEFT JOIN song_show AS membership
+          ON membership.show_id = result.show_id AND membership.song_id = result.song_id
+        WHERE result.show_id = ANY(%s) AND result.result_mode = %s
+        ORDER BY result.show_id, result.place, result.song_id
+        """,
+        (show_ids, result_mode),
+    )
+    rows = cursor.fetchall()
+    songs = {song.id: song for song in get_songs_by_ids(list({row["song_id"] for row in rows}))}
+    results: dict[int, list[Song]] = {show_id: [] for show_id in show_ids}
+    for row in rows:
+        results[row["show_id"]].append(
+            replace(songs[row["song_id"]], vote_data=_vote_data_from_row(row))
+        )
+    return results
+
+
 def get_year_index_podiums() -> dict[int, dict[int, Song]]:
     """Load the top three songs for each closed year."""
     sql: LiteralString = """
@@ -1014,7 +1052,7 @@ WITH RECURSIVE podium AS (
     SELECT show.id AS show_id, COALESCE(MAX(paths.distance), 0) + 1 AS tier
     FROM show
     LEFT JOIN progression_paths AS paths ON paths.source_show_id = show.id
-    WHERE show.national_final_id IS NULL
+    WHERE show.national_final_id IS NULL AND NOT show.hidden
     GROUP BY show.id
 ), ranked_results AS (
     SELECT csr.*,
@@ -1164,6 +1202,19 @@ def get_year_overview_songs(year: int) -> list[Song]:
     return songs
 
 
+def get_songs_by_ids(song_ids: list[int]) -> list[Song]:
+    if not song_ids:
+        return []
+    cursor = get_db().cursor()
+    cursor.execute(
+        "SELECT" + _SONG_COLUMNS + _SONG_JOINS + " WHERE song.id = ANY(%s)",
+        (song_ids,),
+    )
+    songs = _songs_from_rows(cursor.fetchall())
+    _attach_languages(songs)
+    return songs
+
+
 def get_user_submission_history(user_id: int) -> list[Song]:
     """Load the rich song rows used by a user's submissions page."""
     cursor = get_db().cursor()
@@ -1265,6 +1316,7 @@ def get_show_results_for_songs(
         WHERE csr.song_id = ANY(%s)
           AND show.status = 'full'
           AND show.national_final_id IS NULL
+          AND NOT show.hidden
           AND csr.result_mode = %s
         ORDER BY csr.song_id, csr.year_id, csr.short_name
     """,

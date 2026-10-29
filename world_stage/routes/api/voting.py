@@ -19,7 +19,7 @@ bp = Blueprint("voting", __name__, url_prefix="/voting")
 
 def _show_or_error(key: str):
     show = get_show_id(key)
-    if not show or not show.id:
+    if not show or not show.id or show.local_short_name == "ws250":
         return None, err(ErrorID.NOT_FOUND, "Show not found")
     return show, None
 

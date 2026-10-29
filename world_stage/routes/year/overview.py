@@ -15,6 +15,7 @@ from ...utils import (
     require_user,
     with_permissions,
 )
+from ...utils.world_stage_250 import get_events_results
 from .common import bp, resolve_special
 
 
@@ -149,6 +150,15 @@ def index():
         """
         SELECT id, status, submissions_open, special_name, special_short_name
         FROM year
+        WHERE NOT EXISTS (
+            SELECT 1 FROM show WHERE show.year_id = year.id AND show.hidden
+        ) OR EXISTS (
+            SELECT 1 FROM show WHERE show.year_id = year.id AND NOT show.hidden
+        ) OR EXISTS (
+            SELECT 1 FROM song WHERE song.year_id = year.id
+        ) OR EXISTS (
+            SELECT 1 FROM national_final WHERE national_final.year_id = year.id
+        )
         ORDER BY id DESC
         """
     )
@@ -174,6 +184,7 @@ def index():
             JOIN show_types ON show_types.id = show.show_type
             WHERE show.year_id = ANY(%s)
               AND show.national_final_id IS NULL
+              AND NOT show.hidden
             ORDER BY show.year_id DESC, show_types.sort_order,
                      show.show_number NULLS FIRST, show.id
             """,
@@ -190,8 +201,30 @@ def index():
         item["runner_up"] = podium.get(2)
         item["third"] = podium.get(3)
 
+    cursor.execute(
+        """
+        SELECT id, year_id, date, status,
+               voting_opens <= CURRENT_TIMESTAMP
+               AND (voting_closes IS NULL OR voting_closes >= CURRENT_TIMESTAMP)
+                   AS voting_open
+        FROM show
+        WHERE show_type = 'ws250'
+        ORDER BY year_id DESC
+        """
+    )
+    world_stage_250 = cursor.fetchall()
+    results = get_events_results([
+        event["id"] for event in world_stage_250
+        if event["status"] == "full" and not event["voting_open"]
+    ], include_ballots=False)
+    for event in world_stage_250:
+        songs = results.get(event["id"], {}).get("songs", [])
+        for place, key in enumerate(("winner", "runner_up", "third")):
+            event[key] = songs[place] if len(songs) > place else None
+
     return render_template(
-        "year/index.html", years=years, upcoming=upcoming, specials=specials
+        "year/index.html", years=years, upcoming=upcoming, specials=specials,
+        world_stage_250=world_stage_250,
     )
 
 
@@ -220,7 +253,7 @@ def special(short_name: str, permissions: UserPermissions):
     cursor.execute(
         "SELECT show.short_name, show.show_name, show.date FROM show "
         "JOIN show_types ON show_types.id = show.show_type "
-        "WHERE year_id = %s AND national_final_id IS NULL "
+        "WHERE year_id = %s AND national_final_id IS NULL AND NOT show.hidden "
         "ORDER BY show_types.sort_order, show.show_number NULLS FIRST, show.id",
         (_year,),
     )
@@ -250,7 +283,7 @@ def special(short_name: str, permissions: UserPermissions):
             FROM song_show ss
             JOIN show sh ON sh.id = ss.show_id
             WHERE sh.year_id = %s
-              AND sh.national_final_id IS NULL
+              AND sh.national_final_id IS NULL AND NOT sh.hidden
               AND LEFT(sh.short_name, 2) = 'sf'
         """,
             (_year,),
@@ -263,6 +296,7 @@ def special(short_name: str, permissions: UserPermissions):
         cursor.execute(
             "SELECT 1 FROM show "
             "WHERE year_id = %s AND national_final_id IS NULL "
+            "AND NOT show.hidden "
             "AND status IN ('partial', 'full') LIMIT 1",
             (_year,),
         )
@@ -341,7 +375,7 @@ def year(year: int, permissions: UserPermissions):
     cursor.execute(
         "SELECT show.short_name, show.show_name, show.date FROM show "
         "JOIN show_types ON show_types.id = show.show_type "
-        "WHERE year_id = %s AND national_final_id IS NULL "
+        "WHERE year_id = %s AND national_final_id IS NULL AND NOT show.hidden "
         "ORDER BY show_types.sort_order, show.show_number NULLS FIRST, show.id",
         (_year,),
     )
@@ -372,7 +406,7 @@ def year(year: int, permissions: UserPermissions):
             FROM song_show ss
             JOIN show sh ON sh.id = ss.show_id
             WHERE sh.year_id = %s
-              AND sh.national_final_id IS NULL
+              AND sh.national_final_id IS NULL AND NOT sh.hidden
               AND LEFT(sh.short_name, 2) = 'sf'
         """,
             (_year,),
@@ -385,6 +419,7 @@ def year(year: int, permissions: UserPermissions):
         cursor.execute(
             "SELECT 1 FROM show "
             "WHERE year_id = %s AND national_final_id IS NULL "
+            "AND NOT show.hidden "
             "AND status IN ('partial', 'full') LIMIT 1",
             (_year,),
         )

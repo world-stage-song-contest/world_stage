@@ -44,7 +44,7 @@ def get_other_shows(year: int, exclude_show: str | None) -> list[str]:
             SELECT short_name FROM show
             JOIN show_types ON show_types.id = show.show_type
             WHERE year_id = %s AND national_final_id IS NULL
-              AND short_name <> %s
+              AND NOT show.hidden AND short_name <> %s
             ORDER BY show_types.sort_order, show.show_number NULLS FIRST, show.id
             """,
             (year, exclude_show),
@@ -57,7 +57,7 @@ def get_other_shows(year: int, exclude_show: str | None) -> list[str]:
             JOIN show_types ON show_types.id = show.show_type
             JOIN national_final AS nf ON nf.id = show.national_final_id
             WHERE show.national_final_id = %s
-              AND nf.short_name || '-' || show.short_name <> %s
+              AND NOT show.hidden AND nf.short_name || '-' || show.short_name <> %s
             ORDER BY show_types.sort_order, show.show_number NULLS FIRST, show.id
             """,
             (national_final_id, exclude_show),

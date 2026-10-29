@@ -2,6 +2,7 @@ import uuid
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from psycopg.errors import CheckViolation
 from psycopg.types.json import Jsonb
 from test_api_voting import _seed_show_and_songs
 
@@ -42,6 +43,47 @@ def _stored(db, show_id, mode):
             (show_id, mode),
         )
     }
+
+
+def test_pool_copy_validates_capacity_with_empty_search_path(db, isolated_example):
+    system_id = db.execute(
+        "SELECT COALESCE(MAX(id), 0) + 1 AS id FROM public.point_system"
+    ).fetchone()["id"]
+
+    @settings(max_examples=30, deadline=None)
+    @given(
+        capacity=st.integers(1, 1000),
+        floor=st.integers(1, 1000),
+        minimum=st.integers(0, 1000),
+        cap=st.one_of(st.none(), st.integers(1, 1000)),
+        exhaust=st.booleans(),
+    )
+    def property_test(capacity, floor, minimum, cap, exhaust):
+        metadata = {
+            "total_points": capacity * floor,
+            "min_items": min(minimum, capacity),
+            "max_items": None,
+            "min_points_per_item": floor,
+            "max_points_per_item": cap * floor if cap is not None else None,
+            "require_all_points": exhaust,
+        }
+        for valid in (True, False):
+            if not valid:
+                metadata["min_items"] = capacity + 1
+            with isolated_example():
+                db.execute("SET LOCAL search_path = ''")
+                try:
+                    with db.cursor().copy(
+                        "COPY public.point_system (id, kind, metadata) FROM STDIN"
+                    ) as copy:
+                        copy.write_row((system_id, "pool", Jsonb(metadata)))
+                except CheckViolation:
+                    accepted = False
+                else:
+                    accepted = True
+                assert accepted == valid
+
+    property_test()
 
 
 def test_pool_web_ballots_replace_all_allocations_including_ties_and_empty_ballots(

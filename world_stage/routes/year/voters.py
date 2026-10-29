@@ -40,7 +40,7 @@ def get_voter_participation(
         cursor.execute(
             "SELECT show.short_name FROM show "
             "JOIN show_types ON show_types.id = show.show_type "
-            "WHERE year_id = %s AND national_final_id IS NULL "
+            "WHERE year_id = %s AND national_final_id IS NULL AND NOT show.hidden "
             "ORDER BY show_types.sort_order, "
             "show.show_number NULLS FIRST, show.id",
             (year_id,),
@@ -52,7 +52,7 @@ def get_voter_participation(
         cursor.execute(
             "SELECT show.short_name FROM show "
             "JOIN show_types ON show_types.id = show.show_type "
-            "WHERE year_id = %s AND national_final_id IS NULL "
+            "WHERE year_id = %s AND national_final_id IS NULL AND NOT show.hidden "
             "ORDER BY show_types.sort_order, "
             "show.show_number NULLS FIRST, show.id",
             (year_id,),
@@ -157,7 +157,7 @@ def _render_year_voters(
             SELECT short_name FROM show
             JOIN show_types ON show_types.id = show.show_type
             WHERE year_id = %s
-              AND national_final_id IS NULL
+              AND national_final_id IS NULL AND NOT show.hidden
               AND status IN ('partial', 'full')
             ORDER BY show_types.sort_order, show.show_number NULLS FIRST, show.id
             """,

@@ -49,7 +49,7 @@ def _show_creation_context(
     point_systems = cursor.fetchall()
     cursor.execute(
         """
-        SELECT id, name FROM show_types ORDER BY sort_order
+        SELECT id, name FROM show_types WHERE id <> 'ws250' ORDER BY sort_order
         """
     )
     show_types = cursor.fetchall()
@@ -86,7 +86,7 @@ def _show_creation_context(
                show.show_type
         FROM show
         JOIN show_types ON show_types.id = show.show_type
-        WHERE show.year_id = %s
+        WHERE show.year_id = %s AND show.show_type <> 'ws250'
         ORDER BY show.national_final_id NULLS FIRST, show_types.sort_order,
                  show.show_number NULLS FIRST, show.id
         """,
@@ -219,6 +219,8 @@ def _create_show_post(year: int):
     cur = db.cursor()
     try:
         show_type = request.form.get("show_type", "").strip()
+        if show_type == "ws250":
+            raise ValueError("Use World Stage 250 management to create this show.")
         cur.execute("SELECT 1 FROM show_types WHERE id = %s", (show_type,))
         if not cur.fetchone():
             raise ValueError("Unknown show type")
@@ -419,7 +421,7 @@ def _render_manage(year_id: int, year_data: dict):
                ) AS has_progression
         FROM show
         JOIN show_types ON show_types.id = show.show_type
-        WHERE year_id = %s AND national_final_id IS NULL
+        WHERE year_id = %s AND national_final_id IS NULL AND show.show_type <> 'ws250'
         ORDER BY show_types.sort_order, show.show_number NULLS FIRST, show.id
     """,
         (year_id,),
@@ -726,6 +728,8 @@ def manage_show_special_post(short_name: str, show: str):
 
 @bp.post("/manage/<int:year>/<show>")
 def manage_show_post(year: int, show: str):
+    if show == "ws250":
+        return {"error": "Use World Stage 250 management to edit this show."}, 400
     body = request.get_json()
     if not body:
         return render_template("error.html", error="Empty request body"), 400

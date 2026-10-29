@@ -13,8 +13,8 @@ sudo -H -u worldstage "$VENV/bin/pip" install --upgrade --force-reinstall "$WHEE
 # Run migrations – bail if they fail, before touching the running service.
 sudo systemctl start worldstage-migrate.service
 
-# Graceful reload: new workers start, old ones finish in-flight requests.
-sudo systemctl reload worldstage.service
+# Restart the master so it loads the updated application.
+sudo systemctl restart worldstage.service
 
 echo "Deployed $WHEEL"
 sudo systemctl status worldstage.service --no-pager

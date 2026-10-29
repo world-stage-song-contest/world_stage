@@ -17,11 +17,11 @@
         {% for show in section.shows %}
         <div class="card revote-card">
             <h4>{{ show.name }}</h4>
-            {% if show.date %}
+            {% if show.date and show.show_type != 'ws250' %}
             <time datetime="{{ show.date.isoformat() }}" data-local-datetime>{{ show.date|warsaw_datetime }}</time>
             {% endif %}
             <div class="revote-card-links">
-                <a href="{{ url_for('vote.vote', show=show.short_name) }}">Vote</a>
+                <a href="{{ show.vote_url }}">Vote</a>
                 {% if show.predictions_open %}
                 <a href="{{ url_for('vote.predict', show=show.short_name) }}">Predict</a>
                 {% endif %}
@@ -38,11 +38,11 @@
             {% for show in section.shows %}
             <div class="card revote-card">
                 <h4>{{ show.name }}</h4>
-                {% if show.date %}
+                {% if show.date and show.show_type != 'ws250' %}
                 <time datetime="{{ show.date.isoformat() }}" data-local-datetime>{{ show.date|warsaw_datetime }}</time>
                 {% endif %}
                 <div class="revote-card-links">
-                    <a href="{{ url_for('vote.vote', show=show.short_name) }}">Vote</a>
+                    <a href="{{ show.vote_url }}">Vote</a>
                     {% if show.predictions_open %}
                     <a href="{{ url_for('vote.predict', show=show.short_name) }}">Predict</a>
                     {% endif %}

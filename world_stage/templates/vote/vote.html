@@ -31,14 +31,13 @@
             <dt><strong>Display Name</strong></dt>
             <dd>The name you want to be displayed on the scoreboard. If left blank, will default to the username.</dd>
             <dt><strong>Country</strong> (Required)</dt>
-            <dd>The flag you're voting under. If you submitted an entry, you may only choose a flag of
-                one of the countries you've submitted for. Otherwise, you can choose any country.</dd>
-            </dd>
+            <dd>{% block voting_country_description %}The flag you're voting under. If you submitted an entry, you may only choose a flag of
+                one of the countries you've submitted for. Otherwise, you can choose any country.{% endblock %}</dd>
         </dl>
     </div>
 </div>
 
-<form method="POST">
+<form method="POST"{% block vote_form_attributes %}{% endblock %}>
     <fieldset class="grid-3">
         <legend>User data</legend>
             <label class="req" title="Your submitter name. It's autofilled and can't be edited." for="username">Voter Name</label>
@@ -66,6 +65,7 @@
             {% endfor %}
             </select>
         </fieldset>
+        {% block song_selection %}
         <fieldset class="grid-3">
             <legend>Songs</legend>
         {% if point_system.kind == 'pool' %}
@@ -126,6 +126,7 @@
         {% endfor %}
         {% endif %}
         </fieldset>
+        {% endblock %}
     {% if point_system.kind == 'pool' %}
     <p class="pool-rules">
         Distribute {{ point_system.metadata.total_points }} points among
@@ -149,11 +150,13 @@
             <button type="button" onclick="clearVotes()">Clear</button>
         </div>
     </div>
+    {% block recap %}
     <fieldset class="grid">
         <legend>Recap</legend>
         {% set url = "https://media.world-stage.org/recaps/%04d%s.mov" | format(year|abs, short_name) %}
         <video width="560" height="315" controls poster="{{ recap_poster }}"><source src="{{ url }}" type="video/mp4">Your browser does not support the video tag.</video>
     </fieldset>
+    {% endblock %}
 </form>
 
 {% endblock %}

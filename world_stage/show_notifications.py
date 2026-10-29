@@ -99,7 +99,7 @@ def _candidates(now: datetime) -> list[dict]:
         CROSS JOIN show
         JOIN year ON year.id = show.year_id
         LEFT JOIN national_final ON national_final.id = show.national_final_id
-        WHERE show.date IS NOT NULL
+        WHERE show.date IS NOT NULL AND show.show_type <> 'ws250'
           AND show.date BETWEEN %s AND %s
           AND account.settings #>>
               '{notifications,show_reminders,timezone}' IS NOT NULL
