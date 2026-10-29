@@ -458,6 +458,8 @@ CREATE INDEX IF NOT EXISTS idx_song_status_change_order
 
 CREATE OR REPLACE FUNCTION set_song_data_entry_tuple()
 RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    previous_created_at timestamptz;
 BEGIN
     IF NEW.song_id IS NOT NULL THEN
         SELECT country_id, year_id, entry_number
@@ -486,6 +488,15 @@ BEGIN
           AND entry_number IS NOT DISTINCT FROM NEW.entry_number
         ORDER BY created_at DESC, id DESC
         LIMIT 1;
+    END IF;
+
+    SELECT created_at INTO previous_created_at
+    FROM song_data
+    WHERE id = NEW.previous_revision_id;
+
+    -- A transaction can start before the preceding revision is saved.
+    IF NEW.created_at <= previous_created_at THEN
+        NEW.created_at := previous_created_at + INTERVAL '1 microsecond';
     END IF;
     RETURN NEW;
 END;
