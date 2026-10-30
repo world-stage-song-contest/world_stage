@@ -3973,7 +3973,10 @@ WITH agg AS (
         SUM(cache.e_w) AS e_w,
         SUM(cache.v_w) AS v_w
     FROM country_bias_show_cache cache
+    JOIN show sh ON sh.id = cache.show_id
     WHERE cache.voter_id = p_user_id
+      AND sh.national_final_id IS NULL
+      AND sh.show_type <> 'ws250'
       AND cache.ballot_mode = CASE WHEN p_include_revotes THEN 'effective' ELSE 'official' END
       AND cache.year_id > 0
       AND (p_year_from IS NULL OR cache.year_id >= p_year_from)
@@ -4027,7 +4030,10 @@ WITH agg AS (
         SUM(cache.e_w) AS e_w,
         SUM(cache.v_w) AS v_w
     FROM country_bias_show_cache cache
+    JOIN show sh ON sh.id = cache.show_id
     WHERE cache.country_id = p_country_id
+      AND sh.national_final_id IS NULL
+      AND sh.show_type <> 'ws250'
       AND cache.ballot_mode = CASE WHEN p_include_revotes THEN 'effective' ELSE 'official' END
       AND cache.year_id > 0
       AND (p_year_from IS NULL OR cache.year_id >= p_year_from)
@@ -4091,7 +4097,10 @@ WITH agg AS (
         SUM(cache.received_any)::bigint AS received_any,
         SUM(cache.received_max)::bigint AS received_max
     FROM submitter_bias_show_cache cache
+    JOIN show sh ON sh.id = cache.show_id
     WHERE cache.voter_id = p_user_id
+      AND sh.national_final_id IS NULL
+      AND sh.show_type <> 'ws250'
       AND cache.ballot_mode = CASE WHEN p_include_revotes THEN 'effective' ELSE 'official' END
       AND (
           (cache.year_id > 0
@@ -4168,7 +4177,10 @@ WITH agg AS (
         SUM(cache.received_any)::bigint AS received_any,
         SUM(cache.received_max)::bigint AS received_max
     FROM submitter_bias_show_cache cache
+    JOIN show sh ON sh.id = cache.show_id
     WHERE cache.submitter_id = p_submitter_id
+      AND sh.national_final_id IS NULL
+      AND sh.show_type <> 'ws250'
       AND cache.ballot_mode = CASE WHEN p_include_revotes THEN 'effective' ELSE 'official' END
       AND (
           (cache.year_id > 0
@@ -4818,6 +4830,7 @@ user_shows AS (
     WHERE vote_set.voter_id = p_user_id
       AND sh.status = 'full'
       AND sh.national_final_id IS NULL
+      AND sh.show_type <> 'ws250'
       AND sh.year_id > 0
       AND (p_year_from IS NULL OR sh.year_id >= p_year_from)
       AND (p_year_to IS NULL OR sh.year_id <= p_year_to)
@@ -4958,6 +4971,7 @@ voter_shows AS (
     JOIN show sh ON sh.id = vote_set.show_id
     WHERE sh.status = 'full'
       AND sh.national_final_id IS NULL
+      AND sh.show_type <> 'ws250'
       AND sh.year_id > 0
       AND (p_year_from IS NULL OR sh.year_id >= p_year_from)
       AND (p_year_to IS NULL OR sh.year_id <= p_year_to)
@@ -5118,6 +5132,7 @@ user_shows AS (
     WHERE vote_set.voter_id = p_user_id
       AND sh.status = 'full'
       AND sh.national_final_id IS NULL
+      AND sh.show_type <> 'ws250'
       AND sh.year_id > 0
       AND (p_year_from IS NULL OR sh.year_id >= p_year_from)
       AND (p_year_to IS NULL OR sh.year_id <= p_year_to)
@@ -5261,6 +5276,7 @@ voter_shows AS (
     JOIN show sh ON sh.id = vote_set.show_id
     WHERE sh.status = 'full'
       AND sh.national_final_id IS NULL
+      AND sh.show_type <> 'ws250'
       AND sh.year_id > 0
       AND (p_year_from IS NULL OR sh.year_id >= p_year_from)
       AND (p_year_to IS NULL OR sh.year_id <= p_year_to)

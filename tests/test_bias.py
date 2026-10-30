@@ -7,8 +7,10 @@ from psycopg.types.json import Jsonb
 from world_stage.db import get_db
 
 
-def _add_ballots(cursor, show_id, song_ids, score_orders, result_mode="official"):
-    for voter_id, scores in zip((1, 2, 3), score_orders, strict=True):
+def _add_ballots(
+    cursor, show_id, song_ids, score_orders, result_mode="official", voter_ids=(1, 2, 3)
+):
+    for voter_id, scores in zip(voter_ids, score_orders, strict=True):
         vote_set_id = cursor.execute(
             """INSERT INTO vote_set (voter_id, show_id, result_mode)
                VALUES (%s, %s, %s) RETURNING id""",
@@ -27,49 +29,43 @@ def _add_ballots(cursor, show_id, song_ids, score_orders, result_mode="official"
 def _bias_reports(cursor, include_revotes=False):
     queries = (
         (
-            """SELECT * FROM user_country_bias(1, 2024, 2024, %s)
-            WHERE country_id = 'ES'""",
+            "SELECT * FROM user_country_bias(1, 2024, 2024, %s) ORDER BY country_id",
             (include_revotes,),
         ),
         (
-            """SELECT * FROM country_voter_bias('ES', 2024, 2024, %s)
-            WHERE voter_id = 1""",
+            "SELECT * FROM country_voter_bias('ES', 2024, 2024, %s) ORDER BY voter_id",
             (include_revotes,),
         ),
         (
-            """SELECT * FROM user_submitter_bias(1, 2024, 2024, false, %s)
-            WHERE submitter_id = 4""",
+            "SELECT * FROM user_submitter_bias(1, 2024, 2024, false, %s) ORDER BY submitter_id",
             (include_revotes,),
         ),
         (
-            """SELECT * FROM submitter_voter_bias(4, 2024, 2024, false, %s)
-            WHERE voter_id = 1""",
+            "SELECT * FROM submitter_voter_bias(4, 2024, 2024, false, %s) ORDER BY voter_id",
             (include_revotes,),
         ),
         (
-            """SELECT * FROM user_language_bias(1, 2024, 2024, %s)
-            WHERE language_id = 20""",
+            "SELECT * FROM user_language_bias(1, 2024, 2024, %s) ORDER BY language_id",
             (include_revotes,),
         ),
         (
-            """SELECT * FROM language_voter_bias(20, 2024, 2024, %s)
-            WHERE voter_id = 1""",
+            "SELECT * FROM language_voter_bias(20, 2024, 2024, %s) ORDER BY voter_id",
             (include_revotes,),
         ),
         (
-            "SELECT * FROM user_genre_bias(1, 2024, 2024, %s)",
+            "SELECT * FROM user_genre_bias(1, 2024, 2024, %s) ORDER BY genre_name",
             (include_revotes,),
         ),
         (
             """SELECT * FROM genre_voter_bias('Final bias genre', 2024, 2024, %s)
-            WHERE voter_id = 1""",
+            ORDER BY voter_id""",
             (include_revotes,),
         ),
     )
-    return tuple(dict(cursor.execute(query, params).fetchone()) for query, params in queries)
+    return tuple(cursor.execute(query, params).fetchall() for query, params in queries)
 
 
-def test_national_final_ballots_never_change_bias_reports(db):
+def test_national_final_and_ws250_ballots_never_change_bias_reports(db):
     with db.cursor() as cursor:
         cursor.execute("INSERT INTO show_status (name) VALUES ('full') ON CONFLICT DO NOTHING")
         cursor.execute(
@@ -77,7 +73,8 @@ def test_national_final_ballots_never_change_bias_reports(db):
                    id, username, email, password, salt, approved, role
                ) VALUES
                    (4, 'dave', 'dave@test', '\\x00', '\\x00', true, 'user'),
-                   (5, 'eve', 'eve@test', '\\x00', '\\x00', true, 'user')
+                   (5, 'eve', 'eve@test', '\\x00', '\\x00', true, 'user'),
+                   (6, 'frank', 'frank@test', '\\x00', '\\x00', true, 'user')
                ON CONFLICT DO NOTHING"""
         )
         point_system_id = cursor.execute(
@@ -114,6 +111,20 @@ def test_national_final_ballots_never_change_bias_reports(db):
             (genre_id,),
         ).fetchone()["id"]
         genre_set_id = _add_genre_set(cursor, [subgenre_id])
+        excluded_subgenre_id = cursor.execute(
+            """INSERT INTO subgenre (genre_id, name)
+               VALUES (%s, 'Excluded bias genre') RETURNING id""",
+            (genre_id,),
+        ).fetchone()["id"]
+        excluded_genre_set_id = _add_genre_set(cursor, [excluded_subgenre_id])
+        excluded_language_set_id = cursor.execute(
+            "INSERT INTO language_set (language_ids) VALUES (ARRAY[30]::bigint[]) RETURNING id"
+        ).fetchone()["id"]
+        cursor.execute(
+            """INSERT INTO language_set_language (language_set_id, language_id, priority)
+               VALUES (%s, 30, 1)""",
+            (excluded_language_set_id,),
+        )
         cursor.execute(
             """INSERT INTO national_final (
                    id, year_id, owner_id, owner_country_id, short_name, name
@@ -121,29 +132,30 @@ def test_national_final_ballots_never_change_bias_reports(db):
             (national_final_id, f"bias-{national_final_id}"),
         )
         show_ids = []
-        for national_final in (None, national_final_id):
+        for national_final, show_type in ((None, "f"), (national_final_id, "f"), (None, "sc")):
             show_ids.append(
                 cursor.execute(
                     """INSERT INTO show (
                            year_id, point_system_id, show_type, status,
                            national_final_id
-                       ) VALUES (2024, %s, 'f', 'full', %s)
+                       ) VALUES (2024, %s, %s, 'full', %s)
                        RETURNING id""",
-                    (point_system_id, national_final),
+                    (point_system_id, show_type, national_final),
                 ).fetchone()["id"]
             )
 
         show_songs = []
         for show_index, show_id in enumerate(show_ids):
             song_ids = []
+            excluded_target = ("US", 6) if show_index == 2 else ("ES", 4)
             for song_index, (country_id, submitter_id) in enumerate(
-                (("ES", 4), ("FR", 5), ("ES", 4)), start=1
+                (("ES", 4), ("FR", 5), excluded_target), start=1
             ):
                 song_id = cursor.execute(
                     """INSERT INTO song (
                            country_id, year_id, entry_number, main_participant
                        ) VALUES (%s, 2024, %s, %s) RETURNING id""",
-                    (country_id, show_index * 10 + song_index, show_index == 0),
+                    (country_id, show_index * 10 + song_index, show_index != 1),
                 ).fetchone()["id"]
                 cursor.execute(
                     """INSERT INTO song_data (
@@ -156,8 +168,8 @@ def test_national_final_ballots_never_change_bias_reports(db):
                         song_id,
                         submitter_id,
                         f"Bias song {song_id}",
-                        language_set_id,
-                        genre_set_id,
+                        excluded_language_set_id if submitter_id == 6 else language_set_id,
+                        excluded_genre_set_id if submitter_id == 6 else genre_set_id,
                     ),
                 )
                 cursor.execute(
@@ -184,28 +196,38 @@ def test_national_final_ballots_never_change_bias_reports(db):
 
     with db.cursor() as cursor:
         baseline = _bias_reports(cursor)
+    assert all(baseline)
 
     score_orders = st.lists(st.permutations((12, 10, 8)), min_size=3, max_size=3)
 
     @settings(max_examples=8, deadline=None)
-    @given(score_orders=score_orders, include_revotes=st.booleans())
-    def property_test(score_orders, include_revotes):
-        national_show_id = show_ids[1]
+    @given(official=score_orders, revote=score_orders, include_revotes=st.booleans())
+    def property_test(official, revote, include_revotes):
         with db.cursor() as cursor:
+            cursor.execute("UPDATE show SET show_type = 'sc' WHERE id = %s", (show_ids[2],))
             cursor.execute(
                 """DELETE FROM vote
                    WHERE vote_set_id IN (
-                       SELECT id FROM vote_set WHERE show_id = %s
+                       SELECT id FROM vote_set WHERE show_id = ANY(%s)
                    )""",
-                (national_show_id,),
+                (show_ids[1:],),
             )
-            cursor.execute("DELETE FROM vote_set WHERE show_id = %s", (national_show_id,))
-            _add_ballots(cursor, national_show_id, show_songs[1], score_orders)
+            cursor.execute("DELETE FROM vote_set WHERE show_id = ANY(%s)", (show_ids[1:],))
+            for show_id, songs in zip(show_ids[1:], show_songs[1:], strict=True):
+                for mode, scores in (("official", official), ("revote", revote)):
+                    _add_ballots(cursor, show_id, songs, scores, mode, voter_ids=(1, 2, 6))
         db.commit()
 
         with db.cursor() as cursor:
+            with_regular_show = _bias_reports(cursor, include_revotes)
+            assert all(
+                report != original
+                for report, original in zip(with_regular_show, baseline, strict=True)
+            )
+            cursor.execute("UPDATE show SET show_type = 'ws250' WHERE id = %s", (show_ids[2],))
             reports = _bias_reports(cursor, include_revotes)
         assert reports == baseline
+        db.commit()
 
     property_test()
 
