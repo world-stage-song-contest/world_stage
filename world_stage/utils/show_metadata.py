@@ -45,15 +45,27 @@ def interval_chunks(intervals: list[str]) -> list[list[str]]:
     return chunks
 
 
+def validate_national_final_media(metadata: dict) -> str | None:
+    for key, label in (
+        ("logo_url", "Logo"), ("opening_url", "Opening"),
+    ):
+        value = metadata.get(key)
+        if value is not None and value != "" and not is_media_url(value):
+            return f"{label} must be a media.world-stage.org URL or empty."
+    return None
+
+
 def get_show_poster(cursor, show_id: int) -> str:
     cursor.execute(
-        """SELECT year.metadata ->> 'poster_url' AS poster_url
+        """SELECT COALESCE(NULLIF(nf.metadata ->> 'logo_url', ''),
+                           year.metadata ->> 'poster_url', '') AS poster_url
            FROM show
            JOIN year ON year.id = show.year_id
+           LEFT JOIN national_final AS nf ON nf.id = show.national_final_id
            WHERE show.id = %s""",
         (show_id,),
     )
-    return cursor.fetchone()["poster_url"] or ""
+    return cursor.fetchone()["poster_url"]
 
 
 def _get_opening_act_country(cursor, year: int, short_name: str) -> str | None:
@@ -89,6 +101,7 @@ def _get_opening_act_country(cursor, year: int, short_name: str) -> str | None:
 def get_show_segments(cursor, show_id: int) -> tuple[list[dict], list[dict]]:
     cursor.execute(
         """SELECT show.year_id, show.metadata, year.metadata AS year_metadata,
+                  COALESCE(nf.metadata, '{}'::jsonb) AS national_final_metadata,
                   COALESCE(nf.short_name || '-', '') || show.short_name AS short_name
            FROM show
            JOIN year ON year.id = show.year_id
@@ -103,8 +116,9 @@ def get_show_segments(cursor, show_id: int) -> tuple[list[dict], list[dict]]:
     short_name = show["short_name"]
     metadata = show["metadata"]
     year_metadata = show["year_metadata"]
+    national_final_metadata = show["national_final_metadata"]
     media = "https://media.world-stage.org"
-    poster = year_metadata.get("poster_url") or ""
+    poster = national_final_metadata.get("logo_url") or year_metadata.get("poster_url") or ""
 
     def entry(kind: str, title: str, url: str) -> dict:
         return {
@@ -112,7 +126,7 @@ def get_show_segments(cursor, show_id: int) -> tuple[list[dict], list[dict]]:
             "cc": "", "country": "", "artist": "", "poster": poster, "vtt": None,
         }
 
-    opening_url = (
+    opening_url = national_final_metadata.get("opening_url") or (
         f"{media}/openings/{year}.mov" if year_metadata.get("opening") is True
         else f"{media}/openings/ws_opening.json"
     )

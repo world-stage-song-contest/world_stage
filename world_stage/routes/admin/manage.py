@@ -211,7 +211,7 @@ def _create_national_final_post(year: int):
             year, error=str(exc), form=request.form
         ), 400
 
-    return redirect(url_for("admin.create_show", year=year))
+    return redirect(url_for("admin.create_show", year=year, national_final_id=national_final_id))
 
 
 def _create_show_post(year: int):
@@ -385,7 +385,19 @@ def _create_show_post(year: int):
         db.rollback()
         return _show_creation_context(year, error=str(e), form=request.form), 400
 
-    return redirect(url_for("admin.create_show", year=year))
+    cur.execute("SELECT special_short_name FROM year WHERE id = %s", (year,))
+    special_short_name = fetchone(cur)["special_short_name"]
+    if national_final_id is not None:
+        cur.execute("SELECT short_name FROM national_final WHERE id = %s", (national_final_id,))
+        nf_short_name = fetchone(cur)["short_name"]
+        if special_short_name:
+            return redirect(url_for(
+                "year.manage_special_nf", short_name=special_short_name, nf_short_name=nf_short_name
+            ))
+        return redirect(url_for("year.manage_nf", year=year, nf_short_name=nf_short_name))
+    if special_short_name:
+        return redirect(url_for("admin.manage_special", short_name=special_short_name))
+    return redirect(url_for("admin.manage", year=year))
 
 @bp.get("/manage")
 def manage_index():

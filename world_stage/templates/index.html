@@ -32,6 +32,11 @@
         <img src="{{ static('images/calendar.png') }}" alt="Calendar Icon">
         <p>Check information about previous years.</p>
     </a>
+    <a href="{{ url_for('year.all_nfs') }}" class="card">
+        <h3>National Finals</h3>
+        <img src="{{ static('images/ballot-box.png') }}" alt="Ballot Box Icon">
+        <p>Browse upcoming and completed national finals.</p>
+    </a>
     <a href="{{ url_for('search.index') }}" class="card">
         <h3>Search</h3>
         <img src="{{ static('images/search.png') }}" alt="Search Icon">

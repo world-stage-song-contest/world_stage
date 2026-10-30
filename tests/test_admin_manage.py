@@ -654,6 +654,60 @@ def test_creating_country_national_final_keeps_existing_slot_song(
     property_test()
 
 
+def test_show_creation_keeps_the_selected_event(client, db, admin_session):
+    db.execute(
+        """INSERT INTO year (id, special_name, special_short_name)
+           VALUES (-2041, 'Creation test', 'creation-test') ON CONFLICT DO NOTHING"""
+    )
+    db.commit()
+
+    @settings(max_examples=12, deadline=None)
+    @given(
+        special=st.booleans(), national=st.booleans(), show_type=st.sampled_from(["sf", "sc", "f"]),
+    )
+    def check(special, national, show_type):
+        year = -2041 if special else 2025
+        national_final_id = None
+        try:
+            if national:
+                created = client.post(
+                    f"/admin/manage/{year}/create/nf",
+                    data={"owner_id": 2, "short_name": "creation-nf", "name": "Creation NF"},
+                )
+                form = client.get(created.location, headers={"Accept": "application/json"})
+                national_final_id = db.execute(
+                    "SELECT id FROM national_final "
+                    "WHERE year_id = %s AND short_name = 'creation-nf'",
+                    (year,),
+                ).fetchone()["id"]
+                assert form.get_json()["selected_national_final_id"] == national_final_id
+
+            created = client.post(
+                f"/admin/manage/{year}/create/show",
+                data={
+                    "show_type": show_type, "show_number": "1" if show_type == "sf" else "",
+                    "point_system_id": "custom", "custom_points": "12, 10, 8",
+                    "national_final_id": national_final_id or "main",
+                },
+            )
+            if national:
+                base = "/year/special/creation-test" if special else "/year/2025"
+                expected = f"{base}/nfs/creation-nf/manage"
+            else:
+                expected = (
+                    "/admin/manage/special/creation-test" if special else "/admin/manage/2025"
+                )
+            assert created.status_code == 302 and created.location == expected
+        finally:
+            db.rollback()
+            db.execute("DELETE FROM show WHERE year_id = %s", (year,))
+            if national_final_id is not None:
+                db.execute("DELETE FROM national_final WHERE id = %s", (national_final_id,))
+            db.commit()
+
+    check()
+
+
 def test_bulk_deletion_withdraws_only_placeholders_in_selected_year(client, db, login):
     from world_stage.utils.song_revisions import latest_song_data, set_song_status
 

@@ -1062,25 +1062,109 @@ def test_verifications_include_only_the_selected_national_final_candidate(
     property_test()
 
 
-def test_histories_render_with_separate_nf_candidates(client, db, national_final):
-    @settings(max_examples=6, deadline=None)
-    @given(candidate_count=st.integers(1, 5))
-    def property_test(candidate_count):
-        candidates = [
-            _add_candidate(db, national_final["id"], submitter=3)
-            for _ in range(candidate_count)
-        ]
+def test_histories_keep_published_nf_results_separate_from_main_results(client, db, national_final):
+    language_set = db.execute(
+        "INSERT INTO language_set (language_ids) VALUES ('{20}') RETURNING id"
+    ).fetchone()["id"]
+    db.execute(
+        "INSERT INTO language_set_language VALUES (%s, 20, 1)", (language_set,)
+    )
+    genre = db.execute(
+        "INSERT INTO genre (name) VALUES ('NF history') RETURNING id"
+    ).fetchone()["id"]
+    subgenre = db.execute(
+        "INSERT INTO subgenre (genre_id, name) VALUES (%s, 'NF history') RETURNING id", (genre,)
+    ).fetchone()["id"]
+    genre_set = db.execute(
+        "INSERT INTO genre_set (subgenre_ids) VALUES (%s) RETURNING id", ([subgenre],)
+    ).fetchone()["id"]
+    db.execute("INSERT INTO genre_set_subgenre VALUES (%s, %s, 1)", (genre_set, subgenre))
+    db.execute(
+        """INSERT INTO year (id, status, special_name, special_short_name)
+           VALUES (-2040, 'closed', 'NF history', 'nf-history') ON CONFLICT DO NOTHING"""
+    )
+    main_show = db.execute(
+        """INSERT INTO show (year_id, show_type, status, point_system_id, voting_ruleset_version)
+           VALUES (2025, 'f', 'full', %s, 'v4') RETURNING id""",
+        (national_final["point_system_id"],),
+    ).fetchone()["id"]
+    db.commit()
+
+    @settings(max_examples=16, deadline=None)
+    @given(
+        scores=st.lists(st.integers(1, 12), min_size=1, max_size=4),
+        published=st.booleans(), hidden=st.booleans(), finished=st.booleans(),
+        special=st.booleans(),
+    )
+    def property_test(scores, published, hidden, finished, special):
+        candidates = [_add_candidate(db, national_final["id"]) for _ in scores]
+        year = -2040 if special else 2025
+        db.execute(
+            "UPDATE song SET year_id = %s, main_participant = (id = %s) WHERE id = ANY(%s)",
+            (year, candidates[0], candidates),
+        )
+        db.execute(
+            "UPDATE song_data SET language_set_id = %s, genre_set_id = %s WHERE song_id = ANY(%s)",
+            (language_set, genre_set, candidates),
+        )
+        db.execute(
+            "UPDATE national_final SET year_id = %s, status = %s WHERE id = %s",
+            (year, 'finished' if finished else 'voting', national_final["id"]),
+        )
+        db.execute("UPDATE show SET year_id = %s WHERE id = %s", (year, main_show))
+        db.execute(
+            """UPDATE show SET year_id = %s, status = %s, hidden = %s,
+                      voting_ruleset_version = 'v4' WHERE id = %s""",
+            (year, 'full' if published else 'partial', hidden, national_final["show_id"]),
+        )
+        for show_id, song_scores in (
+            (main_show, [(candidates[0], 12)]),
+            (national_final["show_id"], list(zip(candidates, scores, strict=True))),
+        ):
+            vote_set = db.execute(
+                """INSERT INTO vote_set (show_id, voter_id, country_id)
+                   VALUES (%s, 1, 'US') RETURNING id""",
+                (show_id,),
+            ).fetchone()["id"]
+            for position, (song_id, score) in enumerate(song_scores, 1):
+                db.execute(
+                    "INSERT INTO song_show (show_id, song_id, running_order) VALUES (%s, %s, %s)",
+                    (show_id, song_id, position),
+                )
+                db.execute(
+                    "INSERT INTO vote (vote_set_id, song_id, score) VALUES (%s, %s, %s)",
+                    (vote_set, song_id, score),
+                )
+        db.execute("UPDATE year SET status = 'closed' WHERE id = 2025")
+        db.commit()
         try:
             for path in (
-                "/user/carol/submissions",
-                "/country/es",
-                "/artist/Candidate%20Artist",
+                "/user/carol/submissions", "/country/es", "/artist/Candidate%20Artist",
+                "/language/English", "/genre/NF%20history",
             ):
-                assert client.get(path).status_code == 200
+                response = client.get(path, headers={"Accept": "application/json"})
+                assert response.status_code == 200
+                data = response.get_json()
+                assert data["results"][str(candidates[0])]["f"]["pts"] == 12
+                nf_results = data["national_final_results"].get(str(national_final["id"]), {})
+                assert {int(song_id): row["f"]["pts"] for song_id, row in nf_results.items()} == (
+                    dict(zip(candidates, scores, strict=True)) if published and not hidden else {}
+                )
+                assert {row["year"]["place"] for row in nf_results.values() if "year" in row} == (
+                    set(range(1, len(candidates) + 1))
+                    if published and not hidden and finished else set()
+                )
         finally:
             _remove_candidates(db, candidates)
+            db.execute("DELETE FROM vote_set WHERE show_id = ANY(%s)",
+                       ([main_show, national_final["show_id"]],))
+            db.commit()
 
-    property_test()
+    try:
+        property_test()
+    finally:
+        db.execute("UPDATE year SET status = 'open' WHERE id = 2025")
+        db.commit()
 
 
 def test_aggregate_views_ignore_nfs_while_show_histories_keep_them_distinct(

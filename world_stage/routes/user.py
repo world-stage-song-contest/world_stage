@@ -20,7 +20,8 @@ from ..utils import (
     render_template,
     with_auth,
 )
-from .country import _country_stats, _format_decimal
+from ..utils.national_final_results import get_national_final_results_for_songs
+from .country import _country_stats
 from .member import playlists_for_user
 
 bp = Blueprint("user", __name__, url_prefix="/user")
@@ -1297,6 +1298,9 @@ def submissions(username: str):
         songs=regular_songs,
         special_songs=special_songs,
         national_final_songs=national_final_songs,
+        national_final_results=get_national_final_results_for_songs(
+            [song.id for song in national_final_songs]
+        ),
         username=username,
         results=results,
         stats=_user_submission_stats(
@@ -1310,7 +1314,6 @@ def submissions(username: str):
             if special_songs
             else None
         ),
-        format_decimal=_format_decimal,
     )
 
 

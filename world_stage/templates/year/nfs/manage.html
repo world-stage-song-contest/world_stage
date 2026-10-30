@@ -87,6 +87,7 @@
     <thead>
         <tr>
             <th>Show</th>
+            <th>Playlist</th>
             <th>Voting</th>
             <th>Predictions</th>
             <th>Change Status</th>
@@ -98,6 +99,13 @@
     {% for show in shows %}
     <tr>
         <td>{{ show.show_name }}</td>
+        <td>
+            {% if special %}
+            <a href="{{ url_for('year.special_nf_playlist', short_name=special, nf_short_name=nf.short_name, show_id=show.id) }}">CyTube playlist</a>
+            {% else %}
+            <a href="{{ url_for('year.nf_playlist', year=year, nf_short_name=nf.short_name, show_id=show.id) }}">CyTube playlist</a>
+            {% endif %}
+        </td>
         <td>
             <form method="post">
                 <input type="hidden" name="show_id" value="{{ show.id }}">
@@ -218,6 +226,15 @@
         </p>
         <button name="action" value="update_metadata">Save National Final Settings</button>
     </form>
+    <form method="post">
+        {% for key, label in [('logo_url', 'Logo URL'), ('opening_url', 'Opening URL')] %}
+        <p>
+            <label for="{{ key }}">{{ label }}:</label>
+            <input type="url" id="{{ key }}" name="{{ key }}" value="{{ nf.metadata.get(key) or '' }}">
+        </p>
+        {% endfor %}
+        <button name="action" value="set_media">Save media</button>
+    </form>
 </div>
 <script>updateIdentifier();</script>
 
@@ -234,6 +251,12 @@
         <td>{{ song.submitter or '' }}</td>
         <td>{% for assignment in assignments.get(song.id, []) %}{{ assignment.short_name|upper }} (#{{ assignment.running_order }}){% if not loop.last %}, {% endif %}{% endfor %}</td>
         <td><div class="candidate-actions">
+            <form method="post">
+                <input type="hidden" name="song_id" value="{{ song.id }}">
+                <label for="postcard_{{ song.id }}">Postcard URL:</label>
+                <input type="url" id="postcard_{{ song.id }}" name="postcard_url" value="{{ song.postcard_url or '' }}">
+                <button name="action" value="set_postcard">Save postcard</button>
+            </form>
             <form method="post">
                 <input type="hidden" name="song_id" value="{{ song.id }}">
                 <input type="hidden" name="enabled" value="{{ 'false' if song.main_participant else 'true' }}">

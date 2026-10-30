@@ -3,7 +3,9 @@ import io
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 from typing import Any, Literal, LiteralString
+from urllib.parse import urlsplit
 
 from flask import Response, request
 
@@ -11,7 +13,7 @@ from ...db import get_db
 from ...utils import (
     render_template,
 )
-from ...utils.show_metadata import get_show_segments
+from ...utils.show_metadata import get_show_segments, is_media_url
 from .common import bp
 
 
@@ -129,7 +131,8 @@ WITH song_data AS (
            show.year_id || COALESCE(national_final.short_name || '-', '')
                || show.short_name AS show,
            song.id AS song_id, running_order AS ro,
-           LOWER(country.id) AS cc, song.entry_code, country.name AS country,
+           LOWER(country.id) AS cc, song.entry_code,
+           COALESCE(alternative_name.name, country.name) AS country,
            artist, title, video_link AS media_link, snippet_start, snippet_end,
            snippet2_start, snippet2_end,
            poster_link AS image_link,
@@ -144,6 +147,9 @@ WITH song_data AS (
     JOIN show ON song_show.show_id = show.id
     LEFT JOIN national_final ON national_final.id = show.national_final_id
     JOIN country ON song.country_id = country.id
+    LEFT JOIN alternative_name ON alternative_name.country_id = country.id
+      AND (alternative_name.from_year_id IS NULL OR song.year_id >= alternative_name.from_year_id)
+      AND (alternative_name.to_year_id IS NULL OR song.year_id <= alternative_name.to_year_id)
     LEFT JOIN account ON song.submitter_id = account.id
     WHERE show.id = ANY(%s) AND (%s OR (show.year_id < 0) = %s)
     ORDER BY song.id, show.id
@@ -160,7 +166,8 @@ _SQL_YEAR = """
 WITH song_data AS (
     SELECT song.year_id as show_id, song.year_id AS year, account.username AS submitter,
            song.year_id AS show, song.id AS song_id, UPPER(country.id) AS ro,
-           LOWER(country.id) AS cc, song.entry_code, country.name AS country,
+           LOWER(country.id) AS cc, song.entry_code,
+           COALESCE(alternative_name.name, country.name) AS country,
            artist, title, video_link AS media_link, snippet_start, snippet_end,
            snippet2_start, snippet2_end,
            poster_link AS image_link,
@@ -172,6 +179,9 @@ WITH song_data AS (
            CASE WHEN poster_link IS NULL THEN 'video' ELSE 'audio' END AS type
     FROM current_song AS song
     JOIN country ON song.country_id = country.id
+    LEFT JOIN alternative_name ON alternative_name.country_id = country.id
+      AND (alternative_name.from_year_id IS NULL OR song.year_id >= alternative_name.from_year_id)
+      AND (alternative_name.to_year_id IS NULL OR song.year_id <= alternative_name.to_year_id)
     LEFT JOIN account ON song.submitter_id = account.id
     WHERE song.year_id = ANY(%s) AND (%s OR (song.year_id < 0) = %s)
       AND song.main_participant
@@ -190,7 +200,8 @@ WITH song_data AS (
     SELECT song.year_id AS year, account.username AS submitter,
            LOWER(country.id) as show_id, LOWER(country.id) AS show,
            song.id AS song_id, MOD(song.year_id, 100) AS ro,
-           LOWER(country.id) AS cc, song.entry_code, country.name AS country,
+           LOWER(country.id) AS cc, song.entry_code,
+           COALESCE(alternative_name.name, country.name) AS country,
            artist, title, video_link AS media_link, snippet_start, snippet_end,
            snippet2_start, snippet2_end,
            poster_link AS image_link,
@@ -202,6 +213,9 @@ WITH song_data AS (
            CASE WHEN poster_link IS NULL THEN 'video' ELSE 'audio' END AS type
     FROM current_song AS song
     JOIN country ON song.country_id = country.id
+    LEFT JOIN alternative_name ON alternative_name.country_id = country.id
+      AND (alternative_name.from_year_id IS NULL OR song.year_id >= alternative_name.from_year_id)
+      AND (alternative_name.to_year_id IS NULL OR song.year_id <= alternative_name.to_year_id)
     JOIN year ON song.year_id = year.id
     LEFT JOIN account ON song.submitter_id = account.id
     WHERE country.id = ANY(%s) AND year_id IS NOT NULL AND year.status = 'closed'
@@ -222,7 +236,8 @@ WITH song_data AS (
     SELECT account.username as show_id, song.year_id AS year, account.username AS submitter,
            account.username AS show,
            song.id AS song_id, MOD(song.year_id, 100) AS ro,
-           LOWER(country.id) AS cc, song.entry_code, country.name AS country,
+           LOWER(country.id) AS cc, song.entry_code,
+           COALESCE(alternative_name.name, country.name) AS country,
            artist, title, video_link AS media_link, snippet_start, snippet_end,
            snippet2_start, snippet2_end,
            poster_link AS image_link,
@@ -234,6 +249,9 @@ WITH song_data AS (
            CASE WHEN poster_link IS NULL THEN 'video' ELSE 'audio' END AS type
     FROM current_song AS song
     JOIN country ON song.country_id = country.id
+    LEFT JOIN alternative_name ON alternative_name.country_id = country.id
+      AND (alternative_name.from_year_id IS NULL OR song.year_id >= alternative_name.from_year_id)
+      AND (alternative_name.to_year_id IS NULL OR song.year_id <= alternative_name.to_year_id)
     JOIN year ON song.year_id = year.id
     JOIN account ON song.submitter_id = account.id
     WHERE song.submitter_id = ANY(%s) AND year_id IS NOT NULL AND year.status = 'closed'
@@ -323,7 +341,7 @@ def get_cytube_playlist(form_data: list[str]) -> str | None:
     cursor = get_db().cursor()
     cursor.execute(
         """
-        SELECT show.id, show.national_final_id, show.show_type, show.show_number
+        SELECT show.id
         FROM show
         LEFT JOIN national_final ON national_final.id = show.national_final_id
         WHERE show.year_id = %s
@@ -337,20 +355,36 @@ def get_cytube_playlist(form_data: list[str]) -> str | None:
         (year, short_name, short_name),
     )
     show = cursor.fetchone()
+    return get_cytube_playlist_for_show(show["id"]) if show else None
+
+
+def get_cytube_playlist_for_show(show_id: int) -> str | None:
+    cursor = get_db().cursor()
+    cursor.execute(
+        """SELECT id, year_id, national_final_id, show_type, show_number
+           FROM show WHERE id = %s""",
+        (show_id,),
+    )
+    show = cursor.fetchone()
     if not show:
         return None
+    year = show["year_id"]
 
     cursor.execute(
         """
         SELECT LOWER(country.id) AS cc, country.name AS country,
-               song.artist, song.title, song.video_link, song.main_participant
+               song.artist, song.title, song.video_link, song.main_participant,
+               national_final_song.postcard_url
         FROM song_show
         JOIN current_song AS song ON song_show.song_id = song.id
         JOIN country ON song.country_id = country.id
+        LEFT JOIN national_final_song
+          ON national_final_song.song_id = song.id
+         AND national_final_song.national_final_id = %s
         WHERE song_show.show_id = %s
         ORDER BY song_show.running_order
         """,
-        (show["id"],),
+        (show["national_final_id"], show["id"]),
     )
     songs = cursor.fetchall()
 
@@ -394,10 +428,16 @@ def get_cytube_playlist(form_data: list[str]) -> str | None:
             if not song["main_participant"]:
                 raise BadRecapRequestError(f"Media link missing for {song['title']}.")
             media_url = f"{_MEDIA_URL}/ws{year}{cc}.json"
+        if is_media_url(media_url):
+            parsed = urlsplit(media_url)
+            media_url = parsed._replace(
+                path=str(PurePosixPath(parsed.path).with_suffix(".json"))
+            ).geturl()
         is_host = song.get("is_host", False)
         postcard_name = f"[HOST] {song['country']}" if is_host else ""
         song_name = f"[HOST] {song['artist'] or ''} - {song['title'] or ''}" if is_host else ""
-        writer.writerow((postcard_name, f"{_MEDIA_URL}/postcards/{cc}.mov"))
+        postcard_url = song.get("postcard_url") or f"{_MEDIA_URL}/postcards/{cc}.mov"
+        writer.writerow((postcard_name, postcard_url))
         writer.writerow((song_name, media_url))
 
     writer.writerows((entry["title"], entry["url"]) for entry in outro)

@@ -62,7 +62,7 @@
             <th>Title</th>
             <th>Language</th>
             <th>Submitter</th>
-            <th class="year-result">{{ 'Place' if special else 'Year' }}</th>
+            <th class="year-result">{{ 'Place' if special or national_final else 'Year' }}</th>
             <th class="pct-cell">%</th>
             <th class="final">Final</th>
             <th class="final">Points</th>
@@ -74,11 +74,16 @@
     </thead>
     <tbody>
     {% for song in songs %}
-        {% set result = results.get(song.id, {}) %}
+        {% set result = national_final_results.get(song.national_final_id, {}).get(song.id, {}) if national_final else results.get(song.id, {}) %}
         <tr data-value="{{ loop.index }}" class="{{ 'placeholder' if song.placeholder else 'finalised' }}">
             {% if national_final %}
+                {% if song.year.id < 0 %}
+                <td><a href="{{ url_for('year.special', short_name=song.year.special_short_name) }}">{{ song.year.special_name }}</a></td>
+                <td><a href="{{ url_for('year.special_nf_details', short_name=song.year.special_short_name, nf_short_name=song.national_final_short_name) }}">{{ song.national_final_name }}</a></td>
+                {% else %}
                 <td><a href="{{ url_for('year.year', year=song.year.id) }}">{{ song.year.id }}</a></td>
                 <td><a href="{{ url_for('year.nf_details', year=song.year.id, nf_short_name=song.national_final_short_name) }}">{{ song.national_final_name }}</a></td>
+                {% endif %}
             {% else %}
                 <td>
                 {% if special %}
@@ -98,7 +103,7 @@
             </td>
             <td><div class="song-artist">{{ artist_links(song) }}</div></td>
             <td><div class="song-title">
-                {% if national_final %}
+                {% if national_final and song.year.id >= 0 %}
                     <a href="{{ url_for('country.details', code=song.country.cc|lower, year=song.year.id, entry_number=song.entry_number) }}">
                         <span lang="{{ song.title_lang.str('Latn', song.country.cc) }}">{{ song.title }}</span>
                     </a>
@@ -107,7 +112,7 @@
                         <bdi lang="{{ song.native_lang.str(None, song.country.cc) }}">{{ song.native_title }}</bdi>
                     </a>
                     {% endif %}
-                {% elif special %}
+                {% elif special or song.year.id < 0 %}
                     <a href="{{ url_for('country.special_details', code=song.country.cc|lower, special_short_name=song.year.special_short_name, entry_number=song.entry_number) }}">
                         <span lang="{{ song.title_lang.str('Latn', song.country.cc) }}">{{ song.title }}</span>
                     </a>

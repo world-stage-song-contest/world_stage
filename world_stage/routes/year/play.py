@@ -24,9 +24,7 @@ def generate_playlist(
     entries, bad_countries = get_show_play_entries(
         show_data, postcards, intervals, include_host
     )
-    urls = (entry["url"] for entry in entries)
-    if intervals:
-        urls = (resolve_playlist_media(url) for url in urls)
+    urls = (resolve_playlist_media(entry["url"]) for entry in entries)
     return format_m3u(urls), bad_countries
 
 
@@ -84,19 +82,27 @@ def get_show_play_entries(
                song.duration,
                song.video_link,
                song.poster_link,
-               song.vtt_link
+               song.vtt_link,
+               national_final_song.postcard_url
         FROM current_song AS song
         JOIN song_show ON song_show.song_id = song.id
         JOIN country ON song.country_id = country.id
+        LEFT JOIN national_final_song
+          ON national_final_song.song_id = song.id
+         AND national_final_song.national_final_id = %s
         WHERE song_show.show_id = %s
         ORDER BY running_order
         """,
-        (show_data.id,),
+        (show_data.national_final_id, show_data.id),
     )
     songs = cursor.fetchall()
 
     if host_row and songs:
         songs.insert((len(songs) + 1) // 2, host_row)
+    poster = get_show_poster(cursor, show_data.id)
+    for song in songs:
+        if song.get("postcard_url"):
+            song["postcard_poster"] = poster
     entries, bad_countries = song_play_entries(songs, postcards)
 
     if full_show:
@@ -116,7 +122,7 @@ def get_show_play_entries(
                 "https://media.world-stage.org/recaps/"
                 f"{abs(show_data.year):04d}{show_data.short_name}.mov"
             ),
-            "poster": get_show_poster(cursor, show_data.id),
+            "poster": poster,
             "vtt": None,
         }
     )

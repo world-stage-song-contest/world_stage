@@ -7,6 +7,7 @@ from ..utils import (
     get_show_results_for_songs,
     render_template,
 )
+from ..utils.national_final_results import get_national_final_results_for_songs
 
 bp = Blueprint("language", __name__, url_prefix="/language")
 
@@ -63,6 +64,9 @@ def details(name: str):
             entry for entry in entries if entry.year.id < 0 and entry.main_participant
         ],
         national_final_entries=[entry for entry in entries if entry.national_final_id],
+        national_final_results=get_national_final_results_for_songs(
+            [entry.id for entry in entries if entry.national_final_id]
+        ),
         results=results,
     )
 

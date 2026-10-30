@@ -90,6 +90,11 @@ def test_only_admins_can_edit_an_unowned_entry_from_a_closed_year(client, db, lo
 
 
 def test_nf_entries_remain_addressable_when_editing(client, db, login):
+    db.execute(
+        """INSERT INTO account (
+               id, username, email, password, salt, approved, submission_approved, role
+           ) VALUES (4, 'moderator', 'moderator@test', '\\x00', '\\x00', true, true, 'editor')"""
+    )
     national_final_id = db.execute(
         """INSERT INTO national_final (
                year_id, owner_id, owner_country_id, short_name, name, status
@@ -103,8 +108,11 @@ def test_nf_entries_remain_addressable_when_editing(client, db, login):
             (number,),
         ).fetchone()["id"]
         db.execute(
-            """INSERT INTO song_data (song_id, submitter_id, title, artist_credit_set_id)
-               VALUES (%s, 3, 'Candidate', test_artist_credit('Artist'))""",
+            """INSERT INTO song_data (
+                   song_id, submitter_id, title, artist_credit_set_id, sources
+               ) VALUES (
+                   %s, 3, 'Candidate', test_artist_credit('Artist'), 'https://example.test/source'
+               )""",
             (song_id,),
         )
         db.execute(
@@ -117,7 +125,7 @@ def test_nf_entries_remain_addressable_when_editing(client, db, login):
     @settings(max_examples=24, deadline=None)
     @given(
         selected=st.integers(0, 2), candidate=st.integers(0, 2),
-        actor=st.sampled_from([1, 2, 3]), country_bound=st.booleans(),
+        actor=st.sampled_from([1, 2, 3, 4]), country_bound=st.booleans(),
         submissions_open=st.booleans(), country=st.sampled_from(["ES", "ESP"]),
     )
     def check(selected, candidate, actor, country_bound, submissions_open, country):
@@ -142,6 +150,12 @@ def test_nf_entries_remain_addressable_when_editing(client, db, login):
             f"/member/submit/2025/{country}", query_string=candidate_query, follow_redirects=True,
         )
         assert numbered.get_json()["id"] == songs[candidate]
+        details = client.get(
+            f"/country/es/2025/{candidate + 2}", headers={"Accept": "application/json"},
+        )
+        assert details.get_json()["can_edit"] is True
+        saved = client.patch(f"/api/song/{songs[candidate]}", json={"notes": "Edited candidate"})
+        assert saved.status_code == 200
         candidate_countries = client.get(
             "/member/submit/2025",
             query_string={

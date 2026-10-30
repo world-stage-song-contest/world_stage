@@ -16,6 +16,7 @@ from ..utils.artists import (
     artist_display_name,
     parse_artist_display_name,
 )
+from ..utils.national_final_results import get_national_final_results_for_songs
 
 bp = Blueprint("artist", __name__, url_prefix="/artist")
 
@@ -161,6 +162,9 @@ def details(name: str, permissions: UserPermissions):
             entry for entry in entries if entry.year.id < 0 and entry.main_participant
         ],
         national_final_entries=[entry for entry in entries if entry.national_final_id],
+        national_final_results=get_national_final_results_for_songs(
+            [entry.id for entry in entries if entry.national_final_id]
+        ),
         results=results,
         can_edit=permissions.can_edit,
     )

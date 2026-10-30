@@ -763,6 +763,7 @@ CREATE TABLE IF NOT EXISTS national_final (
     name text NOT NULL,
     status text NOT NULL DEFAULT 'draft'
         REFERENCES national_final_status (name) ON UPDATE RESTRICT ON DELETE RESTRICT,
+    metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
     created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT national_final_short_name_check
         CHECK (short_name ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'),
@@ -978,6 +979,7 @@ CREATE TABLE IF NOT EXISTS national_final_song (
         REFERENCES national_final (id) ON UPDATE RESTRICT ON DELETE RESTRICT,
     song_id bigint NOT NULL
         REFERENCES song (id) ON UPDATE RESTRICT ON DELETE RESTRICT,
+    postcard_url text,
     created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (national_final_id, song_id)
 );

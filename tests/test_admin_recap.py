@@ -235,14 +235,15 @@ def test_cytube_national_final_uses_each_candidates_media(client, db, login):
 
     @settings(max_examples=20, deadline=None)
     @given(
-        extension=st.sampled_from(["mov", "m4a", "json"]),
+        extension=st.sampled_from(["mov", "m4a", "json", "MP4"]),
         missing=st.one_of(st.none(), st.integers(0, 2)),
         selected=st.one_of(st.none(), st.integers(0, 2)),
+        query=st.one_of(st.just(""), st.integers(1, 20).map(lambda n: f"?v={n}")),
     )
-    def check(extension, missing, selected):
+    def check(extension, missing, selected, query):
         expected = []
         for index, song_id in enumerate(songs):
-            url = f"https://media.world-stage.org/candidate-{song_id}.{extension}"
+            url = f"https://media.world-stage.org/candidate-{song_id}.{extension}{query}"
             db.execute(
                 "UPDATE song_data SET video_link = %s WHERE song_id = %s",
                 (None if index == missing else url, song_id),
@@ -252,7 +253,8 @@ def test_cytube_national_final_uses_each_candidates_media(client, db, login):
                 (index == selected, song_id),
             )
             expected.append(
-                "https://media.world-stage.org/ws2025us.json" if index == missing else url
+                "https://media.world-stage.org/ws2025us.json" if index == missing
+                else f"https://media.world-stage.org/candidate-{song_id}.json{query}"
             )
         db.commit()
 

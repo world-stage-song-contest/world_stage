@@ -2,6 +2,7 @@ import re
 
 import psycopg
 from flask import redirect, request, url_for
+from psycopg.types.json import Jsonb
 
 from ...db import get_db
 from ...utils import (
@@ -14,6 +15,8 @@ from ...utils import (
     with_auth,
 )
 from ...utils.artists import fetch_song_artist_credits
+from ...utils.national_final_results import get_national_final_archive
+from ...utils.show_metadata import is_media_url, validate_national_final_media
 from ...utils.song_revisions import MAX_YEAR_SUBMISSIONS
 from ...utils.types import Language
 from .common import bp, resolve_special
@@ -41,136 +44,27 @@ def _can_manage(nf: dict, user, permissions: UserPermissions) -> bool:
     return bool(permissions.can_view_restricted or (user is not None and user[0] == nf["owner_id"]))
 
 
-def _archive_results(cursor, nf: dict) -> tuple[dict[int, dict], dict[int, dict[int, dict]]]:
-    cursor.execute(
-        """
-        SELECT result.song_id, result.show_id, result.place, result.total_points,
-               result.total_countries,
-               result.points_percentage, result.entry_status,
-               result.special_qualifier
-        FROM country_show_results AS result
-        JOIN show ON show.id = result.show_id
-        WHERE show.national_final_id = %s
-          AND show.status = 'full'
-          AND result.result_mode = 'official'
-        ORDER BY show.id, result.place
-        """,
-        (nf["id"],),
-    )
-    stage_results: dict[int, dict[int, dict]] = {}
-    for result in cursor.fetchall():
-        stage_results.setdefault(result["song_id"], {})[result["show_id"]] = result
-
-    if nf["status"] != "finished":
-        return {}, stage_results
-
-    cursor.execute(
-        """
-        WITH RECURSIVE scoped_progression AS (
-            SELECT progression.source_show_id, progression.target_show_id
-            FROM show_progression AS progression
-            JOIN show AS source ON source.id = progression.source_show_id
-            JOIN show AS target ON target.id = progression.target_show_id
-            WHERE source.national_final_id = %s
-              AND target.national_final_id = %s
-        ), paths(source_show_id, target_show_id, distance) AS (
-            SELECT source_show_id, target_show_id, 1
-            FROM scoped_progression
-            UNION ALL
-            SELECT paths.source_show_id, progression.target_show_id,
-                   paths.distance + 1
-            FROM paths
-            JOIN scoped_progression AS progression
-              ON progression.source_show_id = paths.target_show_id
-        ), show_tiers AS (
-            SELECT show.id AS show_id,
-                   COALESCE(show.show_number, 0) AS show_number,
-                   COALESCE(MAX(paths.distance), 0) + 1 AS tier
-            FROM show
-            LEFT JOIN paths ON paths.source_show_id = show.id
-            WHERE show.national_final_id = %s AND show.status = 'full'
-            GROUP BY show.id, show.show_number
-        ), tiered_shows AS (
-            SELECT show_tiers.*,
-                   COUNT(*) OVER (PARTITION BY tier) AS tier_show_count
-            FROM show_tiers
-        ), score_values AS (
-            SELECT GENERATE_SERIES(COALESCE(MAX(result.max_pts), 0), 1, -1) AS score
-            FROM country_show_results AS result
-            JOIN show ON show.id = result.show_id
-            WHERE show.national_final_id = %s
-              AND result.result_mode = 'official'
-        ), candidates AS (
-            SELECT result.song_id, result.show_id, result.place AS show_place,
-                   result.total_points, result.points_percentage,
-                   result.total_votes_received, result.running_order,
-                   show.short_name AS reached_show, show.show_name AS reached_show_name,
-                   tiered_shows.tier, tiered_shows.show_number,
-                   tiered_shows.tier_show_count,
-                   result.total_points::numeric
-                       / NULLIF(result.max_possible_points, 0) AS points_share,
-                   result.total_votes_received::numeric
-                       / NULLIF(result.total_voters, 0) AS voter_share,
-                   (
-                       SELECT ARRAY_AGG(
-                           COALESCE(
-                               (result.point_distribution ->> score_values.score::text)::numeric,
-                               0
-                           ) / NULLIF(result.total_voters, 0)
-                           ORDER BY score_values.score DESC
-                       )
-                       FROM score_values
-                   ) AS countback,
-                   ROW_NUMBER() OVER (
-                       PARTITION BY result.song_id
-                       ORDER BY tiered_shows.tier, result.place, result.show_id
-                   ) AS reached_order
-            FROM country_show_results AS result
-            JOIN tiered_shows ON tiered_shows.show_id = result.show_id
-            JOIN show ON show.id = result.show_id
-            WHERE result.result_mode = 'official'
-        ), reached AS (
-            SELECT * FROM candidates WHERE reached_order = 1
-        )
-        SELECT reached.*,
-               ROW_NUMBER() OVER (
-                   ORDER BY tier,
-                            CASE WHEN tier_show_count = 1 THEN show_place END,
-                            CASE WHEN tier_show_count > 1 THEN points_share END
-                                DESC NULLS LAST,
-                            CASE WHEN tier_show_count > 1 THEN voter_share END
-                                DESC NULLS LAST,
-                            CASE WHEN tier_show_count > 1 THEN countback END
-                                DESC NULLS LAST,
-                            running_order NULLS LAST, show_number, song_id
-               )::integer AS overall_place
-        FROM reached
-        ORDER BY overall_place
-        """,
-        (nf["id"], nf["id"], nf["id"], nf["id"]),
-    )
-    rankings = {result["song_id"]: result for result in cursor.fetchall()}
-    return rankings, stage_results
-
-
-def _list_nfs(year_id: int, year_label: str, *, special: str | None = None):
+def _list_nfs(year_id: int | None, year_label: str | None, *, special: str | None = None):
     cursor = get_db().cursor()
     cursor.execute(
         """
         SELECT national_final.id, national_final.short_name, national_final.name,
-               national_final.status,
+               national_final.status, national_final.year_id,
+               year.special_name, year.special_short_name,
                national_final.owner_country_id, country.name AS owner_country_name,
                account.username AS owner_username, COUNT(show.id) AS show_count,
                MIN(show.date) AS first_date, MAX(show.date) AS last_date
         FROM national_final
+        JOIN year ON year.id = national_final.year_id
         JOIN account ON account.id = national_final.owner_id
         LEFT JOIN country ON country.id = national_final.owner_country_id
         LEFT JOIN show ON show.national_final_id = national_final.id
-        WHERE national_final.year_id = %s
-        GROUP BY national_final.id, country.id, account.id
-        ORDER BY COALESCE(MIN(show.date), national_final.created_at::date), national_final.name
+        WHERE (%s::bigint IS NULL OR national_final.year_id = %s)
+        GROUP BY national_final.id, country.id, account.id, year.id
+        ORDER BY national_final.year_id DESC,
+                 COALESCE(MIN(show.date), national_final.created_at::date), national_final.name
         """,
-        (year_id,),
+        (year_id, year_id),
     )
     return render_template(
         "year/nfs/index.html",
@@ -179,6 +73,11 @@ def _list_nfs(year_id: int, year_label: str, *, special: str | None = None):
         year_label=year_label,
         special=special,
     )
+
+
+@bp.get("/nfs")
+def all_nfs():
+    return _list_nfs(None, None)
 
 
 @bp.get("/<int:year>/nfs")
@@ -229,6 +128,7 @@ def _show_nf(
         SELECT song.id, song.country_id, country.name AS country,
                song.entry_number, song.title, song.native_title, song.artist,
                song.main_participant, account.username AS submitter,
+               national_final_song.postcard_url,
                title_language.name AS title_language_name,
                title_language.tag AS title_language_tag,
                title_language.extlang AS title_language_extlang,
@@ -278,7 +178,7 @@ def _show_nf(
             subvariant=candidate["native_language_subvariant"],
             suppress_script=candidate["native_language_suppress_script"],
         )
-    rankings, stage_results = _archive_results(cursor, nf)
+    rankings, stage_results = get_national_final_archive(cursor, nf)
     cursor.execute(
         """
         SELECT song_show.song_id, show.short_name, song_show.running_order
@@ -390,6 +290,7 @@ def _show_nf(
         metadata_owners=metadata_owners,
         can_reassign_owner=permissions.can_view_restricted,
         can_manage=can_manage,
+        can_export=can_manage or permissions.can_edit,
         year=year_id,
         year_label=year_label,
         special=special,
@@ -428,7 +329,33 @@ def _manage_nf(year_id: int, nf_short_name: str, user, permissions: UserPermissi
     db = get_db()
     cursor = db.cursor()
 
-    if action == "update_metadata":
+    if action == "set_media":
+        media = {
+            key: request.form.get(key, "").strip() or None
+            for key in ("logo_url", "opening_url")
+        }
+        if error := validate_national_final_media(media):
+            return render_template("error.html", error=error), 400
+        cursor.execute(
+            "UPDATE national_final SET metadata = metadata || %s WHERE id = %s",
+            (Jsonb(media), nf["id"]),
+        )
+    elif action == "set_postcard":
+        song_id = request.form.get("song_id", type=int)
+        postcard_url = request.form.get("postcard_url", "").strip() or None
+        if postcard_url and not is_media_url(postcard_url):
+            return render_template(
+                "error.html", error="Postcard must be a media.world-stage.org URL or empty."
+            ), 400
+        cursor.execute(
+            """UPDATE national_final_song SET postcard_url = %s
+               WHERE national_final_id = %s AND song_id = %s
+               RETURNING song_id""",
+            (postcard_url, nf["id"], song_id),
+        )
+        if not cursor.fetchone():
+            return render_template("error.html", error="Candidate not found"), 404
+    elif action == "update_metadata":
         try:
             name = request.form.get("name", "").strip()
             owner_country_id = request.form.get("owner_country_id", "").strip() or None

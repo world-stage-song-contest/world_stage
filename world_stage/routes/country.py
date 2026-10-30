@@ -26,6 +26,7 @@ from ..utils import (
     resolve_country_code,
     with_auth,
 )
+from ..utils.national_final_results import get_national_final_results_for_songs
 from ..utils.song_revisions import create_song_revision
 from .member import playlists_for_user
 
@@ -72,6 +73,7 @@ def _ordinal(n: int) -> str:
     return f"{n}{suffix}"
 
 
+@bp.app_template_global("format_decimal")
 def _format_decimal(value: Decimal | float) -> str:
     rounded = Decimal(str(value)).quantize(Decimal("0.1"))
     if rounded == rounded.to_integral():
@@ -409,6 +411,9 @@ def country(code: str):
         songs=regular_songs,
         special_songs=special_songs,
         national_final_songs=national_final_songs,
+        national_final_results=get_national_final_results_for_songs(
+            [song.id for song in national_final_songs]
+        ),
         country=code,
         country_name=name,
         results=results,
@@ -416,7 +421,6 @@ def country(code: str):
         special_stats=(
             _country_stats(special_songs, results, special=True) if special_songs else None
         ),
-        format_decimal=_format_decimal,
     )
 
 

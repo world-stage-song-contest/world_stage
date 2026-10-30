@@ -50,6 +50,54 @@ def _recap(client, recap_type, selection, **query):
     )
 
 
+def test_recap_country_names_follow_the_entry_year(client, db):
+    song_id, show_key = _seed_show(db)
+    db.execute(
+        """UPDATE show SET year_id = 2024
+           WHERE id = (SELECT show_id FROM song_show WHERE song_id = %s)""",
+        (song_id,),
+    )
+    db.execute("UPDATE year SET status = 'closed' WHERE id = 2025")
+    name_id = db.execute(
+        """INSERT INTO alternative_name (country_id, name)
+           VALUES ('US', 'Historic country') RETURNING id"""
+    ).fetchone()["id"]
+    db.commit()
+
+    @settings(max_examples=30, deadline=None)
+    @given(
+        start=st.one_of(st.none(), st.integers(2023, 2027)),
+        end=st.one_of(st.none(), st.integers(2023, 2027)),
+        mode=st.sampled_from(["show", "year", "country", "submitter"]),
+    )
+    def check(start, end, mode):
+        db.execute(
+            "UPDATE alternative_name SET from_year_id = %s, to_year_id = %s WHERE id = %s",
+            (start, end, name_id),
+        )
+        db.commit()
+        selection = {
+            "show": show_key.replace("2025-", "2024-"),
+            "year": "2025", "country": "US", "submitter": "alice",
+        }[mode]
+        response = _recap(client, mode, selection)
+        assert response.status_code == 200
+        row = response.get_json()["result"][0]
+        expected = (
+            "Historic country"
+            if (start is None or start <= 2025) and (end is None or end >= 2025)
+            else "United States"
+        )
+        assert (row["country"], row["cc"]) == (expected, "us")
+
+    try:
+        check()
+    finally:
+        db.execute("DELETE FROM alternative_name WHERE id = %s", (name_id,))
+        db.execute("UPDATE year SET status = 'open' WHERE id = 2025")
+        db.commit()
+
+
 def _expected_snippets(first_start, first_end, second_start, second_end):
     if first_start is None and first_end is None:
         first_start, first_end = 50, 70

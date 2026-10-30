@@ -31,8 +31,9 @@ def song_play_entries(rows: list[dict], postcards: bool) -> tuple[list[dict], li
                     "country": row.get("country") or "",
                     "title": "",
                     "artist": "",
-                    "url": f"https://media.world-stage.org/postcards/{cc}.mov",
-                    "poster": None,
+                    "url": row.get("postcard_url")
+                    or f"https://media.world-stage.org/postcards/{cc}.mov",
+                    "poster": row.get("postcard_poster"),
                     "vtt": None,
                 }
             )
