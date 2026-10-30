@@ -1426,6 +1426,26 @@ ORDER BY song.year_id,"""
     + _YEAR_PLACE_ORDER
 )
 
+_GENRE_HISTORY_SQL: LiteralString = (
+    "SELECT"
+    + _SONG_COLUMNS
+    + _SONG_JOINS
+    + _CYR_JOIN
+    + """
+WHERE data.title IS NOT NULL AND data.artist_credit_set_id IS NOT NULL
+  AND year.status IN ('closed', 'ongoing')
+  AND (song.main_participant OR national_final.id IS NOT NULL)
+  AND EXISTS (
+      SELECT 1
+      FROM genre_set_subgenre AS member
+      JOIN subgenre ON subgenre.id = member.subgenre_id
+      WHERE member.genre_set_id = data.genre_set_id
+        AND LOWER(subgenre.name) = LOWER(%(name)s)
+  )
+ORDER BY song.year_id,"""
+    + _YEAR_PLACE_ORDER
+)
+
 _MAIN_ENTRY_DETAILS_SQL: LiteralString = (
     "SELECT"
     + _SONG_COLUMNS
@@ -1509,6 +1529,14 @@ def get_language_history(language_id: int) -> list[Song]:
     """Load the rich rows displayed on one language's entry history page."""
     cursor = get_db().cursor()
     cursor.execute(_LANGUAGE_HISTORY_SQL, {"language_id": language_id})
+    songs = _songs_from_rows(cursor.fetchall())
+    _attach_languages(songs)
+    return songs
+
+
+def get_genre_history(name: str) -> list[Song]:
+    cursor = get_db().cursor()
+    cursor.execute(_GENRE_HISTORY_SQL, {"name": name})
     songs = _songs_from_rows(cursor.fetchall())
     _attach_languages(songs)
     return songs

@@ -11,6 +11,7 @@
     <span class="nav-separator"></span>
     <a class="nav-item" href="{{ url_for('user.bias', username=username, type='country') }}">Countries</a>
     <a class="nav-item" href="{{ url_for('user.bias', username=username, type='language') }}">Languages</a>
+    <a class="nav-item" href="{{ url_for('user.bias', username=username, type='genre') }}">Genres</a>
     <a class="nav-item" href="{{ url_for('user.bias', username=username, type='user') }}">Users</a>
     <span class="nav-separator"></span>
     <a class="nav-item" href="{{ url_for('user.bias_for', username=username) }}">Received biases</a>
@@ -91,6 +92,8 @@
             <td>{{ bias.submitter_name }}</td>
             {% elif bias_type == 'language' %}
             <td><a href="{{ url_for('language.details', name=bias.language_name) }}">{{ bias.language_name }}</a></td>
+            {% elif bias_type == 'genre' %}
+            <td><a href="{{ url_for('genre.details', name=bias.genre_name) }}">{{ bias.genre_name }}</a></td>
             {% else %}
             <td>ERROR - Unknown bias type</td>
             {% endif %}

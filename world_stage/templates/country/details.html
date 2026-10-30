@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "macros/artists.html" import artist_links %}
+{% from "macros/genres.html" import genre_links %}
 {% from "macros/languages.html" import language_links %}
 {% block title %}Overview: {{ name }} {{ year }}{% endblock %}
 {% block headercontents %}
@@ -181,7 +182,7 @@
         {% if song.subgenres %}
         <tr>
             <th>Genres</th>
-            <td>{{ song.subgenres|join(', ') }}</td>
+            <td>{{ genre_links(song.subgenres) }}</td>
         </tr>
         {% endif %}
         {% if song.duration %}

@@ -17,6 +17,12 @@
         <a class="nav-item" href="{{ url_for('language.details', name=subject_name) }}">{{ subject_name }}</a>
         <span class="nav-separator"></span>
         <a class="nav-item" href="{{ url_for('language.bias', name=subject_name) }}">Received biases</a>
+    {% elif subject_type == 'genre' %}
+        <a class="nav-item" href="{{ url_for('genre.index') }}">Genres</a>
+        <span class="nav-separator"></span>
+        <a class="nav-item" href="{{ url_for('genre.details', name=subject_name) }}">{{ subject_name }}</a>
+        <span class="nav-separator"></span>
+        <a class="nav-item" href="{{ url_for('genre.bias', name=subject_name) }}">Received biases</a>
     {% else %}
         <a class="nav-item" href="{{ url_for('user.index') }}">Users</a>
         <span class="nav-separator"></span>

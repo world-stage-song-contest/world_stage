@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "macros/entry_history.html" import entry_table with context %}
+{% block title %}{{ genre.name }}{% endblock %}
+{% block headercontents %}
+    <link rel="stylesheet" href="{{ static('css/results.css') }}">
+    <link rel="stylesheet" href="{{ static('css/song-table.css') }}">
+    <link rel="stylesheet" href="{{ static('css/country.css') }}">
+    <script src="{{ static('js/sort-table.js') }}"></script>
+{% endblock %}
+{% block navigation %}
+    <a class="nav-item" href="{{ url_for('genre.index') }}">Genres</a>
+    <span class="nav-separator"></span>
+    <a class="nav-item" href="{{ url_for('genre.details', name=genre.name) }}">{{ genre.name }}</a>
+    <span class="nav-separator"></span>
+    <a class="nav-item" href="{{ url_for('genre.bias', name=genre.name) }}">Received biases</a>
+{% endblock %}
+{% block content %}
+{% if entries %}
+<h3>Entries</h3>
+{{ entry_table(entries) }}
+{% endif %}
+{% if special_entries %}
+<h3>Specials</h3>
+{{ entry_table(special_entries, True) }}
+{% endif %}
+{% if national_final_entries %}
+<h3>National finals</h3>
+{{ entry_table(national_final_entries, False, True) }}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,6 @@
+{% macro genre_links(genres) -%}
+    {%- for genre in genres -%}
+        {%- if not loop.first %}, {% endif -%}
+        <a href="{{ url_for('genre.details', name=genre) }}">{{ genre }}</a>
+    {%- endfor -%}
+{%- endmacro %}
