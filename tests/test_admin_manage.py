@@ -118,7 +118,11 @@ def test_host_assignment_requires_a_main_contest_final(client, db, admin_session
         show_ids = []
         song_id = db.execute(
             """INSERT INTO song (country_id, year_id, entry_number)
-               VALUES ('ES', 2025, 1) RETURNING id"""
+               VALUES ('ES', 2025, 2) RETURNING id"""
+        ).fetchone()["id"]
+        retired_id = db.execute(
+            """INSERT INTO song (country_id, year_id, entry_number, main_participant)
+               VALUES ('ES', 2025, 1, false) RETURNING id"""
         ).fetchone()["id"]
         try:
             db.execute("UPDATE year SET host_id = 'US' WHERE id = 2025")
@@ -158,8 +162,8 @@ def test_host_assignment_requires_a_main_contest_final(client, db, admin_session
                 ] == ("ES" if main_final else "US")
         finally:
             db.rollback()
-            db.execute("DELETE FROM song_show WHERE song_id = %s", (song_id,))
-            db.execute("DELETE FROM song WHERE id = %s", (song_id,))
+            db.execute("DELETE FROM song_show WHERE song_id = ANY(%s)", ([song_id, retired_id],))
+            db.execute("DELETE FROM song WHERE id = ANY(%s)", ([song_id, retired_id],))
             db.execute("DELETE FROM show WHERE id = ANY(%s)", (show_ids,))
             db.execute("DELETE FROM national_final WHERE id = ANY(%s)", (national_final_ids,))
             db.commit()

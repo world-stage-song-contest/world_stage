@@ -174,6 +174,7 @@ WITH song_data AS (
     JOIN country ON song.country_id = country.id
     LEFT JOIN account ON song.submitter_id = account.id
     WHERE song.year_id = ANY(%s) AND (%s OR (song.year_id < 0) = %s)
+      AND song.main_participant
     ORDER BY LOWER(country.id)
 )
 SELECT song_id, year, submitter, show, ro, cc, entry_code, country,
@@ -205,6 +206,7 @@ WITH song_data AS (
     LEFT JOIN account ON song.submitter_id = account.id
     WHERE country.id = ANY(%s) AND year_id IS NOT NULL AND year.status = 'closed'
       AND (%s OR (song.year_id < 0) = %s)
+      AND song.main_participant
     ORDER BY song.year_id
 )
 SELECT song_id, year, submitter, show, ro, cc, entry_code, country,
@@ -236,6 +238,11 @@ WITH song_data AS (
     JOIN account ON song.submitter_id = account.id
     WHERE song.submitter_id = ANY(%s) AND year_id IS NOT NULL AND year.status = 'closed'
       AND (%s OR (song.year_id < 0) = %s)
+      AND (
+          song.main_participant OR EXISTS (
+              SELECT 1 FROM national_final_song WHERE song_id = song.id
+          )
+      )
     ORDER BY song.year_id, country
 )
 SELECT song_id, year, submitter, show, ro, cc, entry_code, country,
@@ -316,7 +323,7 @@ def get_cytube_playlist(form_data: list[str]) -> str | None:
     cursor = get_db().cursor()
     cursor.execute(
         """
-        SELECT show.id
+        SELECT show.id, show.national_final_id, show.show_type, show.show_number
         FROM show
         LEFT JOIN national_final ON national_final.id = show.national_final_id
         WHERE show.year_id = %s
@@ -335,7 +342,8 @@ def get_cytube_playlist(form_data: list[str]) -> str | None:
 
     cursor.execute(
         """
-        SELECT LOWER(country.id) AS cc, country.name AS country, song.artist, song.title
+        SELECT LOWER(country.id) AS cc, country.name AS country,
+               song.artist, song.title, song.video_link, song.main_participant
         FROM song_show
         JOIN current_song AS song ON song_show.song_id = song.id
         JOIN country ON song.country_id = country.id
@@ -346,19 +354,28 @@ def get_cytube_playlist(form_data: list[str]) -> str | None:
     )
     songs = cursor.fetchall()
 
-    # The host is not in the semifinal lineup.
-    if short_name in ("sf1", "sf3"):
+    if (
+        show["national_final_id"] is None
+        and show["show_type"] == "sf"
+        and (show["show_number"] or 1) % 2 != 0
+    ):
         cursor.execute(
             """
-            SELECT LOWER(country.id) AS cc, country.name AS country, song.artist, song.title
+            SELECT LOWER(country.id) AS cc, country.name AS country,
+                   song.artist, song.title, song.video_link, song.main_participant
             FROM year
             JOIN country ON year.host_id = country.id
             JOIN current_song AS song ON song.year_id = year.id AND song.country_id = year.host_id
             WHERE year.id = %s
+              AND song.main_participant AND NOT song.is_placeholder
+              AND NOT EXISTS (
+                  SELECT 1 FROM song_show
+                  WHERE song_show.show_id = %s AND song_show.song_id = song.id
+              )
             ORDER BY song.entry_number
             LIMIT 1
             """,
-            (year,),
+            (year, show["id"]),
         )
         host = cursor.fetchone()
         if host:
@@ -372,11 +389,16 @@ def get_cytube_playlist(form_data: list[str]) -> str | None:
 
     for song in songs:
         cc = song["cc"]
+        media_url = song["video_link"]
+        if not media_url:
+            if not song["main_participant"]:
+                raise BadRecapRequestError(f"Media link missing for {song['title']}.")
+            media_url = f"{_MEDIA_URL}/ws{year}{cc}.json"
         is_host = song.get("is_host", False)
         postcard_name = f"[HOST] {song['country']}" if is_host else ""
         song_name = f"[HOST] {song['artist'] or ''} - {song['title'] or ''}" if is_host else ""
         writer.writerow((postcard_name, f"{_MEDIA_URL}/postcards/{cc}.mov"))
-        writer.writerow((song_name, f"{_MEDIA_URL}/ws{year}{cc}.json"))
+        writer.writerow((song_name, media_url))
 
     writer.writerows((entry["title"], entry["url"]) for entry in outro)
     return output.getvalue()
@@ -391,7 +413,10 @@ def recap_data_post() -> Response | tuple[Response, int]:
     indent = 2 if pretty else None
 
     if action == "cytube":
-        cytube_data = get_cytube_playlist(form_data)
+        try:
+            cytube_data = get_cytube_playlist(form_data)
+        except BadRecapRequestError as exc:
+            return render_template("error.html", error=str(exc)), 400
         if cytube_data is None:
             return render_template("error.html", error="An error has occured")
         return render_template("admin/recap_data.html", data=cytube_data)

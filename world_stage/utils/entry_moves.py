@@ -40,6 +40,7 @@ def move_entry(
         JOIN current_song AS current ON current.id = stable.id
         JOIN year AS source_year ON source_year.id = current.year_id
         WHERE current.id = %s AND current.main_participant {owner_filter}
+          AND NOT EXISTS (SELECT 1 FROM national_final_song WHERE song_id = current.id)
         FOR UPDATE OF stable
         """,
         params,
@@ -89,6 +90,7 @@ def move_entry(
         FROM song AS stable
         JOIN current_song AS current ON current.id = stable.id
         WHERE current.year_id = %s AND current.country_id = %s
+          AND current.main_participant
         ORDER BY current.entry_number
         FOR UPDATE OF stable
         """,
@@ -100,9 +102,16 @@ def move_entry(
     if len(occupants) > 1:
         raise EntryMoveError("The destination contains multiple placeholder slots")
 
-    destination_entry_number = (
-        occupants[0]["entry_number"] if occupants else source["entry_number"]
+    cursor.execute(
+        """
+        SELECT COALESCE(MAX(entry_number), 0) + 1 AS next_entry_number
+        FROM song
+        WHERE year_id = %s AND country_id = %s
+        """,
+        (to_year, to_country),
     )
+    next_entry_number = cursor.fetchone()["next_entry_number"]
+    destination_entry_number = occupants[0]["entry_number"] if occupants else next_entry_number
     if occupants:
         placeholder_id = occupants[0]["id"]
         sentinel_id = withdraw_song(cursor, placeholder_id, changed_by=changed_by)
@@ -113,17 +122,8 @@ def move_entry(
             (placeholder_id, sentinel_id),
         )
         cursor.execute(
-            """
-            SELECT COALESCE(MAX(entry_number), 0) + 1 AS next_entry_number
-            FROM song
-            WHERE year_id = %s AND country_id = %s
-            """,
-            (to_year, to_country),
-        )
-        parked_entry_number = cursor.fetchone()["next_entry_number"]
-        cursor.execute(
             "UPDATE song SET entry_number = %s WHERE id = %s",
-            (parked_entry_number, placeholder_id),
+            (next_entry_number, placeholder_id),
         )
 
     cursor.execute(

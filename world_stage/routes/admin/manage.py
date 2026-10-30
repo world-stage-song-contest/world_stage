@@ -514,7 +514,7 @@ def _set_year_host(cursor, year: int, raw_host_id):
             """
             SELECT id
             FROM song
-            WHERE year_id = %s AND country_id = %s
+            WHERE year_id = %s AND country_id = %s AND main_participant
             ORDER BY entry_number NULLS LAST, id
             LIMIT 1
             """,

@@ -572,19 +572,22 @@ def get_countries(year: int, user_id: int | None, all: bool = False) -> dict[str
     # Get user's own submissions
     cursor.execute(
         """
-        SELECT country.name, country.id AS cc FROM current_song AS song
+        SELECT DISTINCT country.name, country.id AS cc FROM current_song AS song
         JOIN country ON song.country_id = country.id
-        WHERE song.year_id = %s AND song.submitter_id = %s
+        WHERE song.year_id = %(year)s
           AND song.main_participant
-          AND NOT EXISTS (
-              SELECT 1 FROM national_final
-              WHERE national_final.year_id = song.year_id
-                AND national_final.owner_country_id = song.country_id
-                AND national_final.status <> 'cancelled'
+          AND (
+              song.submitter_id = %(user)s
+              OR EXISTS (
+                  SELECT 1 FROM national_final_song
+                  JOIN national_final ON national_final.id = national_final_song.national_final_id
+                  WHERE national_final_song.song_id = song.id
+                    AND national_final.owner_id = %(user)s
+              )
           )
         ORDER BY country.name
     """,
-        (year, user_id),
+        {"year": year, "user": user_id},
     )
     countries["own"] = cursor.fetchall()
 
@@ -610,42 +613,41 @@ def get_countries(year: int, user_id: int | None, all: bool = False) -> dict[str
     )
 
     if all:
+        parameters = {"year": year, "own": [row["cc"] for row in countries["own"]]}
         if submissions_closed and not is_special:
             cursor.execute(
                 """
-                SELECT country.name, country.id AS cc FROM current_song AS song
+                SELECT DISTINCT country.name, country.id AS cc FROM current_song AS song
                 JOIN country ON song.country_id = country.id
                 WHERE song.year_id = %(year)s
-                  AND submitter_id IS DISTINCT FROM %(user)s
-                  AND NOT EXISTS (
-                      SELECT 1 FROM national_final
-                      WHERE national_final.year_id = song.year_id
-                        AND national_final.owner_country_id = song.country_id
-                        AND national_final.status <> 'cancelled'
-                  )
+                  AND country.id <> ALL(%(own)s)
+                  AND song.main_participant
                 ORDER BY country.name
             """,
-                {"year": year, "user": user_id},
+                parameters,
             )
         else:
             cursor.execute(
                 f"""
                 SELECT name, id AS cc FROM country
                 WHERE {availability_filter}
-                      AND NOT EXISTS (
-                          SELECT 1 FROM national_final
-                          WHERE national_final.year_id = %(year)s
-                            AND national_final.owner_country_id = country.id
-                            AND national_final.status <> 'cancelled'
+                      AND (
+                          NOT EXISTS (
+                              SELECT 1 FROM national_final
+                              WHERE national_final.year_id = %(year)s
+                                AND national_final.owner_country_id = country.id
+                                AND national_final.status <> 'cancelled'
+                          )
+                          OR EXISTS (
+                              SELECT 1 FROM current_song
+                              WHERE year_id = %(year)s AND country_id = country.id
+                                AND main_participant
+                          )
                       )
-                      AND id NOT IN (
-                          SELECT country_id FROM current_song AS song
-                          WHERE year_id = %(year)s AND submitter_id = %(user)s
-                            AND main_participant
-                      )
+                      AND id <> ALL(%(own)s)
                 ORDER BY name
             """,
-                {"year": year, "user": user_id},
+                parameters,
             )
         countries["placeholder"] = cursor.fetchall()
     elif is_special and user_count < user_limit:
@@ -787,6 +789,8 @@ def move_entries(year: int, user: tuple[int, str]):
         JOIN country ON country.id = song.country_id
         JOIN year ON year.id = song.year_id
         WHERE song.submitter_id = %s AND song.year_id = %s
+          AND song.main_participant
+          AND NOT EXISTS (SELECT 1 FROM national_final_song WHERE song_id = song.id)
           AND year.submissions_open AND year.id >= 0
         ORDER BY country.name, song.entry_number
         """,
@@ -810,6 +814,8 @@ def move_destinations(year: int, user: tuple[int, str]):
         FROM current_song AS song
         JOIN year ON year.id = song.year_id
         WHERE song.id = %s AND song.submitter_id = %s
+          AND song.main_participant
+          AND NOT EXISTS (SELECT 1 FROM national_final_song WHERE song_id = song.id)
           AND year.submissions_open AND year.id >= 0
         """,
         (song_id, user[0]),
@@ -832,7 +838,7 @@ def move_destinations(year: int, user: tuple[int, str]):
                    SELECT 1 FROM current_song AS placeholder
                    WHERE placeholder.year_id = %(year)s
                      AND placeholder.country_id = country.id
-                     AND placeholder.is_placeholder
+                     AND placeholder.main_participant AND placeholder.is_placeholder
                ) AS replaces_placeholder
         FROM country
         WHERE country.is_participating
@@ -850,6 +856,7 @@ def move_destinations(year: int, user: tuple[int, str]):
               SELECT 1 FROM current_song AS occupied
               WHERE occupied.year_id = %(year)s
                 AND occupied.country_id = country.id
+                AND occupied.main_participant
                 AND NOT occupied.is_placeholder
           )
         ORDER BY country.name
@@ -915,6 +922,8 @@ def move_post(user: tuple[int, str]):
 def submit(user: tuple[int, str], permissions: UserPermissions):
     year = request.args.get("year")
     country = request.args.get("country")
+    if country:
+        country = resolve_country_code(country.upper()) or country.upper()
     entry_number = request.args.get("entry_number")
     national_final_id = request.args.get("national_final_id", type=int)
     national_final = None
@@ -1012,7 +1021,8 @@ def get_countries_for_year(year: int):
         if not nf:
             return {"error": "Not authorized"}, 403
         candidate = None
-        if entry_number is not None and nf["owner_country_id"]:
+        candidate_country = nf["owner_country_id"] or request.args.get("country", "").upper()
+        if entry_number is not None and candidate_country:
             cursor.execute(
                 """
                 SELECT current_song.submitter_id
@@ -1023,7 +1033,7 @@ def get_countries_for_year(year: int):
                   AND current_song.country_id = %s
                   AND current_song.entry_number = %s
                 """,
-                (national_final_id, year, nf["owner_country_id"], entry_number),
+                (national_final_id, year, candidate_country, entry_number),
             )
             candidate = cursor.fetchone()
         can_edit_candidate = bool(
@@ -1060,10 +1070,14 @@ def get_countries_for_year(year: int):
 @bp.get("/submit/<int(signed=True):year>/<country>")
 @with_permissions
 def get_country_data(year: int, country: str, permissions: UserPermissions):
+    entry_raw = request.args.get("entry_number")
     canonical = resolve_country_code(country.upper())
     if canonical and canonical.lower() != country.lower():
         return redirect(
-            url_for("member.get_country_data", year=year, country=canonical.lower()), 301
+            url_for(
+                "member.get_country_data", year=year, country=canonical.lower(),
+                entry_number=entry_raw,
+            ), 301
         )
 
     db = get_db()
@@ -1071,7 +1085,6 @@ def get_country_data(year: int, country: str, permissions: UserPermissions):
 
     # An explicit entry number addresses NF candidates and special entries
     # without relying on the country/year pair being unique.
-    entry_raw = request.args.get("entry_number")
     if entry_raw is not None:
         try:
             entry_number = int(entry_raw)
@@ -1110,11 +1123,22 @@ def get_country_data(year: int, country: str, permissions: UserPermissions):
                         WHERE id = song.song_data_id) AS original_link,
                        sources, entry_number, entry_code
                 FROM current_song AS song
-                WHERE year_id = %s AND country_id = %s AND submitter_id = %s
+                WHERE year_id = %(year)s AND country_id = %(country)s
+                  AND main_participant
+                  AND (
+                      submitter_id = %(user)s
+                      OR EXISTS (
+                          SELECT 1 FROM national_final_song
+                          JOIN national_final
+                            ON national_final.id = national_final_song.national_final_id
+                          WHERE national_final_song.song_id = song.id
+                            AND national_final.owner_id = %(user)s
+                      )
+                  )
                 ORDER BY entry_number
                 LIMIT 1
             """,
-            (year, country.upper(), current_user_id),
+            {"year": year, "country": country.upper(), "user": current_user_id},
         )
     else:
         cursor.execute(
@@ -1130,7 +1154,9 @@ def get_country_data(year: int, country: str, permissions: UserPermissions):
                     WHERE id = song.song_data_id) AS original_link,
                    sources, entry_number, entry_code
             FROM current_song AS song
-            WHERE year_id = %s AND country_id = %s
+            WHERE year_id = %s AND country_id = %s AND main_participant
+            ORDER BY entry_number
+            LIMIT 1
         """,
             (year, country.upper()),
         )

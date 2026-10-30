@@ -105,7 +105,7 @@ def move_post(user: tuple[int, str]):
     cursor.execute(
         """
         SELECT id FROM current_song
-        WHERE year_id = %s AND country_id = %s
+        WHERE year_id = %s AND country_id = %s AND main_participant
         ORDER BY entry_number
         """,
         (from_year, from_cc),

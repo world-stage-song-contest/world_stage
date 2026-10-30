@@ -5,6 +5,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from world_stage.utils.song_revisions import MAX_YEAR_SUBMISSIONS, set_song_status
+
 
 @pytest.fixture()
 def national_final(db):
@@ -429,11 +431,13 @@ def test_member_national_final_view_contains_exactly_the_viewers_finals(
 def test_candidate_creation_respects_event_country_and_main_entry_reservation(
     client, db, bob_headers, national_final
 ):
-    @settings(max_examples=9, deadline=None)
+    @settings(max_examples=18, deadline=None)
     @given(
-        kind=st.sampled_from(["candidate", "wrong-country", "main-entry"]), count=st.integers(1, 3)
+        kind=st.sampled_from(["candidate", "wrong-country", "main-entry"]),
+        count=st.integers(1, 3),
+        form=st.booleans(),
     )
-    def property_test(kind, count):
+    def property_test(kind, count, form):
         created = []
         payload = {
             "year": 2025,
@@ -442,14 +446,18 @@ def test_candidate_creation_respects_event_country_and_main_entry_reservation(
             "sources": "https://example.test/source",
             "languages": [20],
         }
+        if form:
+            payload["language"] = payload.pop("languages")
         if kind != "main-entry":
             payload["national_final_id"] = national_final["id"]
         try:
             for index in range(count):
                 response = client.post(
                     "/api/song",
-                    headers=bob_headers,
-                    json={**payload, "title": f"Generated candidate {index}"},
+                    headers={"Authorization": bob_headers["Authorization"]},
+                    **{"data" if form else "json": {
+                        **payload, "title": f"Generated candidate {index}"
+                    }},
                 )
                 expected = 201 if kind == "candidate" else (400 if kind == "wrong-country" else 403)
                 assert response.status_code == expected
@@ -482,6 +490,118 @@ def test_candidate_creation_respects_event_country_and_main_entry_reservation(
         finally:
             if created:
                 _remove_candidates(db, created)
+
+    property_test()
+
+
+def test_song_api_separates_main_entries_from_numbered_nf_candidates(client, db, national_final):
+    @settings(max_examples=12, deadline=None)
+    @given(
+        count=st.integers(1, 5),
+        selection=st.one_of(st.none(), st.integers(0, 20)),
+    )
+    def property_test(count, selection):
+        candidates = [_add_candidate(db, national_final["id"]) for _ in range(count)]
+        selected = candidates[selection % count] if selection is not None else None
+        db.execute("UPDATE song SET main_participant = true WHERE id = %s", (selected,))
+        db.commit()
+        try:
+            for path in ("/api/year/2025/songs", "/api/country/es/songs"):
+                response = client.get(path)
+                assert {song["id"] for song in response.get_json()["result"]} == (
+                    {selected} if selected is not None else set()
+                )
+            response = client.get("/api/song/es/2025")
+            assert response.status_code == (200 if selected is not None else 404)
+            if selected is not None:
+                assert response.get_json()["result"]["id"] == selected
+            for row in db.execute(
+                "SELECT id, entry_number FROM song WHERE id = ANY(%s)", (candidates,)
+            ):
+                for path in (
+                    f"/api/song/{row['id']}",
+                    f"/api/song/es/2025/{row['entry_number']}",
+                ):
+                    assert client.get(path).get_json()["result"]["id"] == row["id"]
+        finally:
+            _remove_candidates(db, candidates)
+
+    property_test()
+
+
+def test_nf_placeholders_keep_their_owner_when_edited(client, db, national_final):
+    @settings(max_examples=12, deadline=None)
+    @given(
+        actor=st.sampled_from([1, 2, 3]),
+        main=st.booleans(),
+        method=st.sampled_from(["PUT", "PATCH"]),
+    )
+    def property_test(actor, main, method):
+        song_id = _add_candidate(db, national_final["id"], submitter=1)
+        db.execute("UPDATE song SET main_participant = %s WHERE id = %s", (main, song_id))
+        set_song_status(db.cursor(), song_id, changed_by=1, is_placeholder=True)
+        db.commit()
+        try:
+            token = {1: "alice", 2: "bob", 3: "carol"}[actor]
+            response = client.open(
+                f"/api/song/{song_id}", method=method,
+                headers={"Authorization": f"Bearer token-{token}"},
+                json={
+                    "title": "Edited title", "artist": "Candidate Artist",
+                    "sources": "https://example.test/source", "languages": [20],
+                    "is_placeholder": False,
+                },
+            )
+            assert response.status_code == (403 if actor == 3 else 200)
+            song = client.get(f"/api/song/{song_id}").get_json()["result"]
+            assert (song["submitter_id"], song["title"]) == (
+                1, f"Candidate {song_id}" if actor == 3 else "Edited title"
+            )
+        finally:
+            _remove_candidates(db, [song_id])
+
+    property_test()
+
+
+def test_selected_nf_placeholders_use_the_submitters_main_entry_limits(
+    client, db, national_final
+):
+    @settings(max_examples=24, deadline=None)
+    @given(
+        count=st.integers(0, 2), main=st.booleans(),
+        actor=st.sampled_from([2, 3]), method=st.sampled_from(["PUT", "PATCH"]),
+    )
+    def property_test(count, main, actor, method):
+        candidates = [
+            _add_candidate(db, national_final["id"], country=country)
+            for country in ["ES", *("US", "FR")[:count]]
+        ]
+        song_id = candidates[0]
+        db.execute("DELETE FROM national_final_song WHERE song_id = ANY(%s)", (candidates[1:],))
+        db.execute(
+            "UPDATE song SET main_participant = (id <> %s OR %s) WHERE id = ANY(%s)",
+            (song_id, main, candidates),
+        )
+        set_song_status(db.cursor(), song_id, changed_by=3, is_placeholder=True)
+        db.commit()
+        try:
+            token = "bob" if actor == 2 else "carol"
+            response = client.open(
+                f"/api/song/{song_id}", method=method,
+                headers={"Authorization": f"Bearer token-{token}"},
+                json={
+                    "title": "Edited title", "artist": "Candidate Artist",
+                    "sources": "https://example.test/source", "languages": [20],
+                    "is_placeholder": False,
+                },
+            )
+            blocked = main and count == 2
+            song = client.get(f"/api/song/{song_id}").get_json()["result"]
+            assert (response.status_code, song["is_placeholder"]) == (
+                403 if blocked else 200, blocked
+            )
+        finally:
+            _remove_candidates(db, candidates)
 
     property_test()
 
@@ -1178,15 +1298,40 @@ def test_main_selection_reserves_number_one_for_the_selected_candidate(
         candidate_count=st.integers(2, 5),
         initial_selection=st.one_of(st.none(), st.integers(0, 20)),
         actions=st.lists(st.tuples(st.integers(0, 20), st.booleans()), min_size=1, max_size=8),
+        placeholders=st.lists(st.booleans(), min_size=5, max_size=5),
+        free_slots=st.integers(0, 2),
     )
-    def property_test(candidate_count, initial_selection, actions):
+    def property_test(candidate_count, initial_selection, actions, placeholders, free_slots):
         candidates = [_add_candidate(db, national_final["id"]) for _ in range(candidate_count)]
         selected_id = (
             None if initial_selection is None else candidates[initial_selection % candidate_count]
         )
+        placeholder_ids = {
+            song_id for song_id, placeholder in zip(candidates, placeholders, strict=False)
+            if placeholder
+        }
+        filler_count = MAX_YEAR_SUBMISSIONS - free_slots - int(
+            selected_id is not None and selected_id not in placeholder_ids
+        )
+        fillers = []
         try:
+            for song_id in placeholder_ids:
+                set_song_status(db.cursor(), song_id, changed_by=3, is_placeholder=True)
             db.execute("UPDATE song SET main_participant = true WHERE id = %s", (selected_id,))
             db.execute("SELECT normalize_national_final_entry_numbers(2025, 'ES')")
+            credit = db.execute(
+                "SELECT test_artist_credit('Capacity Artist') AS id"
+            ).fetchone()["id"]
+            fillers = [row["song_id"] for row in db.execute(
+                """WITH inserted AS (
+                       INSERT INTO song (year_id, country_id, entry_number)
+                       SELECT 2025, 'US', number FROM generate_series(1, %s) AS number
+                       RETURNING id
+                   )
+                   INSERT INTO song_data (song_id, title, artist_credit_set_id)
+                   SELECT id, 'Capacity filler', %s FROM inserted RETURNING song_id""",
+                (filler_count, credit),
+            )]
             db.commit()
 
             def check_numbers():
@@ -1211,14 +1356,17 @@ def test_main_selection_reserves_number_one_for_the_selected_candidate(
                         "enabled": str(enabled).lower(),
                     },
                 )
-                assert response.status_code == 302
-                if enabled:
+                blocked = enabled and song_id not in placeholder_ids and (
+                    filler_count >= MAX_YEAR_SUBMISSIONS
+                )
+                assert response.status_code == (409 if blocked else 302)
+                if enabled and not blocked:
                     selected_id = song_id
-                elif selected_id == song_id:
+                elif selected_id == song_id and not enabled:
                     selected_id = None
                 check_numbers()
         finally:
-            _remove_candidates(db, candidates)
+            _remove_candidates(db, [*candidates, *fillers])
 
     property_test()
 

@@ -80,7 +80,7 @@ SELECT year.id, year.status, year.submissions_open,
        COUNT(song.is_placeholder) FILTER(WHERE song.is_placeholder = true) AS placeholders
 FROM year
 LEFT OUTER JOIN country ON year.host_id = country.id
-JOIN current_song AS song ON song.year_id = year.id
+LEFT JOIN current_song AS song ON song.year_id = year.id AND song.main_participant
 WHERE year.id = %s
 GROUP BY year.id, country.id
 ORDER BY year.id
@@ -90,7 +90,7 @@ ORDER BY year.id
 
     val = cursor.fetchone()
     if not val:
-        return err(ErrorID.NOT_FOUND, f"Country {id} not found")
+        return err(ErrorID.NOT_FOUND, f"Year {id} not found")
 
     data = Year(
         year=val["id"],

@@ -62,6 +62,7 @@ def get_show_play_entries(
             JOIN country ON year.host_id = country.id
             JOIN current_song AS song ON song.country_id = year.host_id
             WHERE year.id = %(y)s AND song.year_id = %(y)s
+              AND song.main_participant AND NOT song.is_placeholder
               AND NOT EXISTS (
                   SELECT 1 FROM song_show WHERE song_show.show_id = %(show_id)s
                     AND song_show.song_id = song.id

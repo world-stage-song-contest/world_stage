@@ -554,7 +554,7 @@ def details(
     editable_national_final_id = _editable_national_final_id(song.id, user_id)
     can_edit = (
         permissions.can_edit
-        or user_id == song.submitter_id
+        or (user_id is not None and user_id == song.submitter_id)
         or editable_national_final_id is not None
     )
     translated_lyrics = []
@@ -674,7 +674,7 @@ def _render_song_details(
     editable_national_final_id = _editable_national_final_id(song.id, user_id)
     can_edit = (
         permissions.can_edit
-        or user_id == song.submitter_id
+        or (user_id is not None and user_id == song.submitter_id)
         or editable_national_final_id is not None
     )
 

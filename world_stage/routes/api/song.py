@@ -315,7 +315,9 @@ def _get_request_data() -> tuple[dict | None, bool]:
             if field in form:
                 data[field] = _form_bool(form.get(field))
         # Scalars
-        for field in ("year", "country", "submitter_id", "entry_number", "entry_code"):
+        for field in (
+            "year", "country", "submitter_id", "entry_number", "entry_code", "national_final_id"
+        ):
             if field in form:
                 data[field] = form[field]
 
@@ -543,6 +545,7 @@ def _fetch_song(cursor, song_id: int) -> dict | None:
         SELECT song.id, song.year_id, song.country_id, country.name AS country_name,
                song.entry_code,
                song.title, song.native_title, song.artist, song.is_placeholder,
+               song.main_participant,
                song.title_language_id, song.native_language_id,
                song.language_set_id, song.genre_set_id,
                song.key_signature_set_id, song.time_signature_set_id,
@@ -725,7 +728,7 @@ _SONG_LIST_QUERY = sql.SQL(
 
 def _fetch_year_song_list(cursor, year_id: int) -> list[dict]:
     cursor.execute(
-        _SONG_LIST_QUERY.format(selection=sql.SQL("song.year_id = %s")),
+        _SONG_LIST_QUERY.format(selection=sql.SQL("song.year_id = %s AND song.main_participant")),
         (year_id,),
     )
     return cursor.fetchall()
@@ -733,7 +736,9 @@ def _fetch_year_song_list(cursor, year_id: int) -> list[dict]:
 
 def _fetch_country_song_list(cursor, country_id: str) -> list[dict]:
     cursor.execute(
-        _SONG_LIST_QUERY.format(selection=sql.SQL("song.country_id = %s")),
+        _SONG_LIST_QUERY.format(
+            selection=sql.SQL("song.country_id = %s AND song.main_participant")
+        ),
         (country_id,),
     )
     return cursor.fetchall()
@@ -750,6 +755,8 @@ def _fetch_country_year_song_list(
     if entry_number is not None:
         selection += sql.SQL(" AND song.entry_number = %s")
         params += (entry_number,)
+    else:
+        selection += sql.SQL(" AND song.main_participant")
     cursor.execute(_SONG_LIST_QUERY.format(selection=selection), params)
     return cursor.fetchall()
 
@@ -1115,7 +1122,7 @@ def _validate_year(cursor, year: int) -> tuple | None:
 
 
 def _regular_submission_limit_error(
-    cursor, user_id: int, year: int, *, exclude_song_id: int | None = None
+    cursor, user_id: int | None, year: int, *, exclude_song_id: int | None = None
 ) -> tuple | None:
     """Validate a non-placeholder regular-year entry against both limits."""
     exclusion = "" if exclude_song_id is None else "AND id <> %(exclude_song_id)s"
@@ -1371,7 +1378,8 @@ def create_song(auth: tuple):
         if _is_special_year(year):
             cursor.execute(
                 "SELECT COUNT(*) AS c FROM current_song "
-                "WHERE submitter_id = %s AND year_id = %s AND NOT is_placeholder",
+                "WHERE submitter_id = %s AND year_id = %s "
+                "AND main_participant AND NOT is_placeholder",
                 (user_id, year),
             )
             if fetchone(cursor)["c"] >= MAX_USER_SUBMISSIONS_SPECIAL:
@@ -1582,7 +1590,7 @@ def replace_song(id: int, auth: tuple):
         and row["submitter_id"] != user_id
         and not can_edit_nf_song
     ):
-        if row["is_placeholder"]:
+        if row["is_placeholder"] and not row["is_national_final"]:
             is_claim = True
         else:
             return err(ErrorID.FORBIDDEN, "You can only edit your own submissions")
@@ -1592,12 +1600,14 @@ def replace_song(id: int, auth: tuple):
     ):
         return err(ErrorID.FORBIDDEN, "Submission approval is required")
 
+    limit_user_id = user_id if is_claim else row["submitter_id"]
     if (
         not permissions.can_edit
         and not _is_special_year(row["year_id"])
-        and not row["is_national_final"]
+        and row["main_participant"]
         and (is_claim or (row["is_placeholder"] and not data.get("is_placeholder", False)))
-        and (limit_err := _double_entry_limit_error(user_id))
+        and limit_user_id is not None
+        and (limit_err := _double_entry_limit_error(limit_user_id))
     ):
         return limit_err
 
@@ -1641,12 +1651,12 @@ def replace_song(id: int, auth: tuple):
     if (
         not permissions.can_edit
         and not _is_special_year(row["year_id"])
-        and not row["is_national_final"]
+        and row["main_participant"]
         and not is_placeholder
         and row["is_placeholder"]
         and (
             limit_err := _regular_submission_limit_error(
-                cursor, user_id, row["year_id"], exclude_song_id=id
+                cursor, limit_user_id, row["year_id"], exclude_song_id=id
             )
         )
     ):
@@ -1847,11 +1857,12 @@ def update_song(id: int, auth: tuple):
     if (
         not permissions.can_edit
         and not _is_special_year(row["year_id"])
-        and not row["is_national_final"]
+        and row["main_participant"]
         and row["is_placeholder"]
         and "is_placeholder" in data
         and not data["is_placeholder"]
-        and (limit_err := _double_entry_limit_error(user_id))
+        and row["submitter_id"] is not None
+        and (limit_err := _double_entry_limit_error(row["submitter_id"]))
     ):
         return limit_err
 
@@ -2003,13 +2014,13 @@ def update_song(id: int, auth: tuple):
     if (
         not permissions.can_edit
         and not _is_special_year(row["year_id"])
-        and not row["is_national_final"]
+        and row["main_participant"]
         and row["is_placeholder"]
         and "is_placeholder" in data
         and not data["is_placeholder"]
         and (
             limit_err := _regular_submission_limit_error(
-                cursor, user_id, row["year_id"], exclude_song_id=id
+                cursor, row["submitter_id"], row["year_id"], exclude_song_id=id
             )
         )
     ):

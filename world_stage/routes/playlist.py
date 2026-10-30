@@ -197,7 +197,7 @@ def _year_rows(year_id: int) -> list[dict]:
             ON an.country_id = song.country_id
            AND (an.from_year_id IS NULL OR song.year_id >= an.from_year_id)
            AND (an.to_year_id IS NULL OR song.year_id <= an.to_year_id)
-        WHERE song.year_id = %s AND NOT song.is_placeholder
+        WHERE song.year_id = %s AND song.main_participant AND NOT song.is_placeholder
         ORDER BY COALESCE(an.name, country.name)
         """,
         (year_id,),
@@ -286,6 +286,7 @@ def _country_rows(canonical: str) -> list[dict]:
         JOIN year ON year.id = song.year_id
         WHERE (country.id = %(cc)s OR country.cc3 = %(cc)s)
           AND year.status IN ('closed', 'ongoing')
+          AND song.main_participant
           AND NOT song.is_placeholder
         ORDER BY song.year_id
         """,
@@ -351,6 +352,9 @@ def _user_rows(normalized: str) -> list[dict]:
         JOIN account ON account.id = song.submitter_id
         WHERE LOWER(REGEXP_REPLACE(account.username, '\\s+', '_', 'g')) = %s
           AND year.status IN ('closed', 'ongoing')
+          AND (song.main_participant OR EXISTS (
+              SELECT 1 FROM national_final_song WHERE song_id = song.id
+          ))
           AND NOT song.is_placeholder
         ORDER BY song.year_id
         """,

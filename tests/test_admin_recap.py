@@ -3,7 +3,7 @@ import io
 import json
 import uuid
 
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from world_stage.routes.admin.recap import get_cytube_playlist
@@ -36,11 +36,11 @@ def test_cytube_playlist_inserts_and_labels_the_host(client, db):
         ):
             cur.execute(
                 """
-                INSERT INTO song (country_id, year_id)
-                VALUES (%s, 2025)
+                INSERT INTO song (country_id, year_id, entry_number)
+                VALUES (%s, 2025, %s)
                 RETURNING id
                 """,
-                (country,),
+                (country, 2 if country == "US" else 1),
             )
             song_ids[country] = cur.fetchone()["id"]
             cur.execute(
@@ -57,27 +57,46 @@ def test_cytube_playlist_inserts_and_labels_the_host(client, db):
             """,
             (song_ids["ES"], show_id, song_ids["FR"], show_id),
         )
+        retired_id = cur.execute(
+            """INSERT INTO song (country_id, year_id, main_participant)
+               VALUES ('US', 2025, false) RETURNING id"""
+        ).fetchone()["id"]
+        cur.execute(
+            """INSERT INTO song_data (song_id, title, artist_credit_set_id, video_link)
+               VALUES (%s, 'Retired song', test_artist_credit('Retired artist'),
+                       'https://media.world-stage.org/retired.mov')""",
+            (retired_id,),
+        )
     db.commit()
     client.set_cookie("session", session_id)
 
-    @given(action=st.sampled_from(["cytube", "download"]))
-    def property_test(action):
+    @settings(max_examples=16, deadline=None)
+    @given(action=st.sampled_from(["cytube", "download"]), host_in_lineup=st.booleans())
+    def property_test(action, host_in_lineup):
+        db.execute(
+            "DELETE FROM song_show WHERE song_id = %s AND show_id = %s",
+            (song_ids["US"], show_id),
+        )
+        if host_in_lineup:
+            db.execute(
+                "INSERT INTO song_show (song_id, show_id, running_order) VALUES (%s, %s, 3)",
+                (song_ids["US"], show_id),
+            )
+        db.commit()
         response = client.post(
             "/admin/recapdata",
             data={"type": "show", "show": "2025-sf1", "action": action},
-            headers={"Accept": "text/html"} if action == "cytube" else None,
+            headers={"Accept": "application/json"},
         )
 
         assert response.status_code == 200
         if action == "cytube":
-            playlist = [line.rsplit(";", 1) for line in response.text.splitlines() if ";" in line]
+            playlist = list(csv.reader(io.StringIO(response.get_json()["data"]), delimiter=";"))
             labels_by_url = {url.strip(): label.strip() for label, url in playlist}
             host_song_url = "https://media.world-stage.org/ws2025us.json"
-            assert host_song_url in labels_by_url, labels_by_url
-            assert labels_by_url[host_song_url].startswith("[HOST]")
-            assert labels_by_url["https://media.world-stage.org/postcards/us.mov"].startswith(
-                "[HOST]"
-            )
+            assert [url for _label, url in playlist].count(host_song_url) == 1
+            assert "https://media.world-stage.org/retired.mov" not in labels_by_url
+            assert labels_by_url[host_song_url].startswith("[HOST]") is not host_in_lineup
             assert "https://media.world-stage.org/ws2025es.json" in labels_by_url
             assert "https://media.world-stage.org/ws2025fr.json" in labels_by_url
         else:
@@ -180,6 +199,80 @@ def test_cytube_playlist_adds_opening_act_by_prior_year_placement(app, client, d
     property_test()
 
 
+def test_cytube_national_final_uses_each_candidates_media(client, db, login):
+    login(1)
+    nf_id = db.execute(
+        """INSERT INTO national_final (year_id, owner_id, owner_country_id, short_name, name)
+           VALUES (2025, 2, 'US', 'media', 'Media final') RETURNING id"""
+    ).fetchone()["id"]
+    show_id = db.execute(
+        """INSERT INTO show (year_id, show_type, national_final_id)
+           VALUES (2025, 'f', %s) RETURNING id""",
+        (nf_id,),
+    ).fetchone()["id"]
+    songs = []
+    for number in range(1, 4):
+        song_id = db.execute(
+            """INSERT INTO song (year_id, country_id, entry_number, main_participant)
+               VALUES (2025, 'US', %s, false) RETURNING id""",
+            (number,),
+        ).fetchone()["id"]
+        db.execute(
+            """INSERT INTO song_data (song_id, title, artist_credit_set_id)
+               VALUES (%s, 'Candidate', test_artist_credit('Artist'))""",
+            (song_id,),
+        )
+        db.execute(
+            "INSERT INTO national_final_song (national_final_id, song_id) VALUES (%s, %s)",
+            (nf_id, song_id),
+        )
+        db.execute(
+            "INSERT INTO song_show (song_id, show_id, running_order) VALUES (%s, %s, %s)",
+            (song_id, show_id, number),
+        )
+        songs.append(song_id)
+    db.commit()
+
+    @settings(max_examples=20, deadline=None)
+    @given(
+        extension=st.sampled_from(["mov", "m4a", "json"]),
+        missing=st.one_of(st.none(), st.integers(0, 2)),
+        selected=st.one_of(st.none(), st.integers(0, 2)),
+    )
+    def check(extension, missing, selected):
+        expected = []
+        for index, song_id in enumerate(songs):
+            url = f"https://media.world-stage.org/candidate-{song_id}.{extension}"
+            db.execute(
+                "UPDATE song_data SET video_link = %s WHERE song_id = %s",
+                (None if index == missing else url, song_id),
+            )
+            db.execute(
+                "UPDATE song SET main_participant = %s WHERE id = %s",
+                (index == selected, song_id),
+            )
+            expected.append(
+                "https://media.world-stage.org/ws2025us.json" if index == missing else url
+            )
+        db.commit()
+
+        response = client.post(
+            "/admin/recapdata",
+            data={"type": "show", "show": "2025-media-f", "action": "cytube"},
+            headers={"Accept": "application/json"},
+        )
+
+        if missing is not None and missing != selected:
+            assert response.status_code == 400
+        else:
+            assert response.status_code == 200
+            rows = csv.reader(io.StringIO(response.get_json()["data"]), delimiter=";")
+            urls = [url for _label, url in rows]
+            assert all(urls.count(url) == 1 for url in expected)
+
+    check()
+
+
 def test_all_recap_data_variants_include_submitter(client, db):
     session_id = str(uuid.uuid4())
     with db.cursor() as cur:
@@ -196,6 +289,10 @@ def test_all_recap_data_variants_include_submitter(client, db):
             VALUES (2027, 'closed', 'US')
             """
         )
+        nf_id = cur.execute(
+            """INSERT INTO national_final (year_id, owner_id, short_name, name)
+               VALUES (2027, 1, 'recap', 'Recap final') RETURNING id"""
+        ).fetchone()["id"]
         cur.execute(
             """
             INSERT INTO show (year_id, show_type, date)
@@ -227,7 +324,9 @@ def test_all_recap_data_variants_include_submitter(client, db):
     db.commit()
     client.set_cookie("session", session_id)
 
+    @settings(max_examples=24, deadline=None)
     @given(
+        main=st.booleans(), national_final=st.booleans(),
         source=st.sampled_from(
             [
                 ("show", "2027-f"),
@@ -237,15 +336,27 @@ def test_all_recap_data_variants_include_submitter(client, db):
             ]
         )
     )
-    def property_test(source):
+    def property_test(source, main, national_final):
         variant, selection = source
+        db.execute("UPDATE song SET main_participant = %s WHERE id = %s", (main, song_id))
+        db.execute("DELETE FROM national_final_song WHERE song_id = %s", (song_id,))
+        if national_final:
+            db.execute(
+                "INSERT INTO national_final_song (national_final_id, song_id) VALUES (%s, %s)",
+                (nf_id, song_id),
+            )
+        db.commit()
         response = client.post(
             "/admin/recapdata",
             data={"type": variant, "show": selection, "action": "download"},
         )
 
         assert response.status_code == 200
-        row = next(row for row in json.loads(response.text) if row["title"] == "Metadata Song")
+        rows = json.loads(response.text)
+        if not (variant == "show" or main or (variant == "submitter" and national_final)):
+            assert rows == []
+            return
+        row = next(row for row in rows if row["title"] == "Metadata Song")
         assert row["year"] == 2027
         assert row["submitter"] == "alice"
         assert row["snippet_start"] == 50

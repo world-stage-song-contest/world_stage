@@ -256,13 +256,11 @@ async function handleSubmit(e) {
 
         if (res.ok) {
             const song = data.result;
-            if (nationalFinalReturnUrl) {
+            if (nationalFinalReturnUrl && !currentSongId) {
                 window.location.href = nationalFinalReturnUrl;
                 return;
             }
             const cc = (song.country_id || '').toLowerCase();
-            // Entry numbers uniquely identify candidates when a country has
-            // multiple songs in the same year (for example, a national final).
             let target;
             if (song.special_short_name) {
                 target = `/country/${cc}/${song.special_short_name}/${song.entry_number}`;
@@ -924,6 +922,7 @@ async function fetchCountries(yearSelect) {
     const params = new URLSearchParams();
     if (nationalFinalId) params.set("national_final_id", nationalFinalId);
     if (entryNumber) params.set("entry_number", entryNumber);
+    if (country) params.set("country", country);
     const query = params.toString();
     const url = `/member/submit/${year}${query ? `?${query}` : ''}`;
     const res = await fetch(url);

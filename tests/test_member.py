@@ -1,6 +1,6 @@
 """Properties for the member submission-data endpoint."""
 
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 
@@ -87,3 +87,80 @@ def test_only_admins_can_edit_an_unowned_entry_from_a_closed_year(client, db, lo
         assert ("HU" in editable_countries) is (user_id == 1)
 
     property_test()
+
+
+def test_nf_entries_remain_addressable_when_editing(client, db, login):
+    national_final_id = db.execute(
+        """INSERT INTO national_final (
+               year_id, owner_id, owner_country_id, short_name, name, status
+           ) VALUES (2025, 2, 'ES', 'member-test', 'Member test', 'finished') RETURNING id"""
+    ).fetchone()["id"]
+    songs = []
+    for number in range(2, 5):
+        song_id = db.execute(
+            """INSERT INTO song (year_id, country_id, entry_number, main_participant)
+               VALUES (2025, 'ES', %s, false) RETURNING id""",
+            (number,),
+        ).fetchone()["id"]
+        db.execute(
+            """INSERT INTO song_data (song_id, submitter_id, title, artist_credit_set_id)
+               VALUES (%s, 3, 'Candidate', test_artist_credit('Artist'))""",
+            (song_id,),
+        )
+        db.execute(
+            "INSERT INTO national_final_song (national_final_id, song_id) VALUES (%s, %s)",
+            (national_final_id, song_id),
+        )
+        songs.append(song_id)
+    db.commit()
+
+    @settings(max_examples=24, deadline=None)
+    @given(
+        selected=st.integers(0, 2), candidate=st.integers(0, 2),
+        actor=st.sampled_from([1, 2, 3]), country_bound=st.booleans(),
+        submissions_open=st.booleans(), country=st.sampled_from(["ES", "ESP"]),
+    )
+    def check(selected, candidate, actor, country_bound, submissions_open, country):
+        db.execute(
+            "UPDATE song SET main_participant = (id = %s) WHERE id = ANY(%s)",
+            (songs[selected], songs),
+        )
+        db.execute(
+            "UPDATE national_final SET owner_country_id = %s WHERE id = %s",
+            ("ES" if country_bound else None, national_final_id),
+        )
+        db.execute("UPDATE year SET submissions_open = %s WHERE id = 2025", (submissions_open,))
+        db.commit()
+        login(actor)
+
+        countries = client.get("/member/submit/2025").get_json()["countries"]
+        assert "ES" in {row["cc"] for row in countries["own"] + countries["placeholder"]}
+        main = client.get(f"/member/submit/2025/{country}", follow_redirects=True)
+        assert main.get_json()["id"] == songs[selected]
+        candidate_query = {"entry_number": candidate + 2}
+        numbered = client.get(
+            f"/member/submit/2025/{country}", query_string=candidate_query, follow_redirects=True,
+        )
+        assert numbered.get_json()["id"] == songs[candidate]
+        candidate_countries = client.get(
+            "/member/submit/2025",
+            query_string={
+                **candidate_query, "national_final_id": national_final_id, "country": "ES",
+            },
+        )
+        assert candidate_countries.status_code == 200
+        edit_page = client.get(
+            "/member/submit",
+            query_string={
+                **candidate_query, "national_final_id": national_final_id,
+                "country": country.lower(),
+            },
+            headers={"Accept": "application/json"},
+        )
+        assert edit_page.status_code == 200
+
+    try:
+        check()
+    finally:
+        db.execute("UPDATE year SET submissions_open = true WHERE id = 2025")
+        db.commit()

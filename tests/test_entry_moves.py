@@ -17,19 +17,22 @@ def move_years(db):
     db.commit()
 
 
-def _add_song(db, country, year, submitter, *, placeholder=False, title="Song"):
+def _add_song(
+    db, country, year, submitter, *, placeholder=False, title="Song",
+    entry_number=1, main_participant=True,
+):
     with db.cursor() as cursor:
         row = cursor.execute(
             """WITH inserted AS (
-                   INSERT INTO song (country_id, year_id, entry_number)
-                   VALUES (%s, %s, 1) RETURNING id
+                   INSERT INTO song (country_id, year_id, entry_number, main_participant)
+                   VALUES (%s, %s, %s, %s) RETURNING id
                )
                INSERT INTO song_data (
                    song_id, submitter_id, title, artist_credit_set_id
                )
                SELECT id, %s, %s, test_artist_credit('Artist') FROM inserted
                RETURNING song_id, id""",
-            (country, year, submitter, title),
+            (country, year, entry_number, main_participant, submitter, title),
         ).fetchone()
         set_song_status(
             cursor,
@@ -109,14 +112,21 @@ def test_moving_an_owned_entry_preserves_identity_history_and_comments(
     @given(
         destination=st.sampled_from(["US", "FR"]),
         has_placeholder=st.booleans(),
+        inactive_entries=st.integers(0, 3),
         comment_count=st.integers(min_value=0, max_value=3),
     )
-    def property_test(destination, has_placeholder, comment_count):
+    def property_test(destination, has_placeholder, inactive_entries, comment_count):
         source = _add_song(db, "ES", 2025, 2)
         song_ids = [source["song_id"]]
         if has_placeholder:
             placeholder = _add_song(db, destination, 2026, 3, placeholder=True, title="Reserved")
             song_ids.append(placeholder["song_id"])
+        for index in range(inactive_entries):
+            inactive = _add_song(
+                db, destination, 2026, 3, main_participant=False,
+                entry_number=index + 1 + int(has_placeholder),
+            )
+            song_ids.append(inactive["song_id"])
 
         with db.cursor() as cursor:
             revision_ids = [source["id"]]
@@ -135,6 +145,10 @@ def test_moving_an_owned_entry_preserves_identity_history_and_comments(
         db.commit()
 
         try:
+            destinations = client.get(
+                f"/member/move/destinations/2026?song_id={source['song_id']}"
+            ).get_json()["countries"]
+            assert destination in {row["cc"] for row in destinations}
             response = client.post(
                 "/member/move",
                 json={
@@ -183,7 +197,9 @@ def test_invalid_moves_leave_the_entry_in_its_original_slot(client, db, move_yea
     login(2)
 
     @settings(max_examples=8, deadline=None)
-    @given(reason=st.sampled_from(["not-owner", "closed-source", "closed-target", "occupied"]))
+    @given(reason=st.sampled_from([
+        "not-owner", "closed-source", "closed-target", "occupied", "national-final",
+    ]))
     def property_test(reason):
         source_year = 2024 if reason == "closed-source" else 2025
         owner = 3 if reason == "not-owner" else 2
@@ -191,6 +207,19 @@ def test_invalid_moves_leave_the_entry_in_its_original_slot(client, db, move_yea
         song_ids = [source["song_id"]]
         target_year = 2027 if reason == "closed-target" else 2026
         target_country = "US"
+        nf_id = None
+        if reason == "national-final":
+            nf_id = db.execute(
+                """INSERT INTO national_final (
+                       year_id, owner_id, owner_country_id, short_name, name, status
+                   ) VALUES (2025, 2, 'ES', 'move-es', 'Spanish final', 'finished')
+                   RETURNING id"""
+            ).fetchone()["id"]
+            db.execute(
+                "INSERT INTO national_final_song (national_final_id, song_id) VALUES (%s, %s)",
+                (nf_id, source["song_id"]),
+            )
+            db.commit()
         if reason == "occupied":
             occupant = _add_song(db, target_country, target_year, 3)
             song_ids.append(occupant["song_id"])
@@ -212,6 +241,10 @@ def test_invalid_moves_leave_the_entry_in_its_original_slot(client, db, move_yea
             ).fetchone()
             assert current == {"year_id": source_year, "country_id": "ES"}
         finally:
+            if nf_id is not None:
+                db.execute("DELETE FROM national_final_song WHERE national_final_id = %s", (nf_id,))
+                db.execute("DELETE FROM national_final WHERE id = %s", (nf_id,))
+                db.commit()
             _remove_songs(db, song_ids)
 
     property_test()

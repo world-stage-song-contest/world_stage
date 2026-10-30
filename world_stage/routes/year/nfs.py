@@ -14,6 +14,7 @@ from ...utils import (
     with_auth,
 )
 from ...utils.artists import fetch_song_artist_credits
+from ...utils.song_revisions import MAX_YEAR_SUBMISSIONS
 from ...utils.types import Language
 from .common import bp, resolve_special
 
@@ -640,8 +641,8 @@ def _manage_nf(year_id: int, nf_short_name: str, user, permissions: UserPermissi
         enabled = request.form.get("enabled") == "true"
         cursor.execute(
             """
-            SELECT song.id, song.country_id
-            FROM song
+            SELECT song.id, song.country_id, song.is_placeholder
+            FROM current_song AS song
             JOIN national_final_song ON national_final_song.song_id = song.id
             WHERE song.id = %s AND national_final_song.national_final_id = %s
             """,
@@ -650,6 +651,19 @@ def _manage_nf(year_id: int, nf_short_name: str, user, permissions: UserPermissi
         song = cursor.fetchone()
         if not song:
             return render_template("error.html", error="Candidate not found"), 404
+        if enabled and year_id >= 0 and not song["is_placeholder"]:
+            cursor.execute("SELECT id FROM year WHERE id = %s FOR UPDATE", (year_id,))
+            cursor.execute(
+                """SELECT COUNT(*) AS entries FROM current_song
+                   WHERE year_id = %s AND country_id <> %s
+                     AND main_participant AND NOT is_placeholder""",
+                (year_id, song["country_id"]),
+            )
+            if cursor.fetchone()["entries"] >= MAX_YEAR_SUBMISSIONS:
+                return render_template(
+                    "error.html",
+                    error=f"This year already has {MAX_YEAR_SUBMISSIONS} entries.",
+                ), 409
         cursor.execute(
             """
             SELECT existing.id,
