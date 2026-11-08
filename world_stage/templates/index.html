@@ -29,7 +29,7 @@
     </a>
     <a href="{{ url_for('year.index') }}" class="card">
         <h3>Years</h3>
-        <img src="{{ static('images/calendar.png') }}" alt="Calendar Icon">
+        <img src="{{ static('images/years.png') }}" alt="Calendar Icon">
         <p>Check information about previous years.</p>
     </a>
     <a href="{{ url_for('year.all_nfs') }}" class="card">
@@ -76,6 +76,11 @@
         <h3>Playlists</h3>
         <img src="{{ static('images/playlist.png') }}" alt="Playlist Icon">
         <p>Browse playlists created by users.</p>
+    </a>
+    <a href="{{ url_for('calendar.index') }}" class="card">
+        <h3>Calendar</h3>
+        <img src="{{ static('images/calendar.png') }}" alt="Calendar Icon">
+        <p>Add World Stage shows to your own calendar.</p>
     </a>
     <a href="https://buymeacoffee.com/famicomguy" class="card">
         <h3>Support</h3>

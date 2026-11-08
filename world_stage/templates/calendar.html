@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Calendar{% endblock %}
+{% block headercontents %}
+<link rel="stylesheet" href="{{ static('css/forms.css') }}">
+<script src="{{ static('js/calendar.js') }}" defer></script>
+{% endblock %}
+{% block content %}
+<form id="calendar-options" method="get" action="{{ url_for('calendar.index') }}">
+    <input type="hidden" name="filters" value="1">
+    <fieldset>
+        <legend>Shows</legend>
+        {% for category in categories %}
+        <div>
+            <input id="calendar-category-{{ category }}" type="checkbox" name="category" value="{{ category }}" {{ 'checked' if category in selected_categories else '' }}>
+            <label for="calendar-category-{{ category }}">{{ category_labels[category] }}</label>
+        </div>
+        {% endfor %}
+    </fieldset>
+    <button type="submit">Update link</button>
+</form>
+<p>
+    <label for="calendar-feed-url">Calendar link</label>
+    <input id="calendar-feed-url" type="url" value="{{ feed_url }}" readonly>
+</p>
+<p><a id="calendar-subscribe" href="{{ subscribe_url }}"><button type="button" class="big">Subscribe</button></a></p>
+{% endblock %}

@@ -381,6 +381,7 @@ def create_app(config: dict | None = None) -> Flask:
         admin,
         api,
         artist,
+        calendar_feed,
         country,
         genre,
         index,
@@ -403,6 +404,7 @@ def create_app(config: dict | None = None) -> Flask:
     app.register_blueprint(index.bp)
     app.register_blueprint(vote.bp)
     app.register_blueprint(world_stage_250.bp)
+    app.register_blueprint(calendar_feed.bp)
     app.register_blueprint(results.bp)
     app.register_blueprint(session.bp)
     app.register_blueprint(member.bp)
