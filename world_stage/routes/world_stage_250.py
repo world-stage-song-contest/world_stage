@@ -15,7 +15,7 @@ _ELIGIBLE_ENTRIES: LiteralString = """
     JOIN year ON year.id = song.year_id
     JOIN country ON country.id = song.country_id
     JOIN LATERAL (
-        SELECT data.title, data.artist_credit_set_id
+        SELECT data.title, data.artist_credit_set_id, data.submitter_id
         FROM song_data AS data
         WHERE data.song_id = song.id OR (
             data.song_id IS NULL AND data.country_id = song.country_id
@@ -36,6 +36,7 @@ _ELIGIBLE_ENTRIES: LiteralString = """
       AND NOT COALESCE(status.is_placeholder, false)
       AND data.title IS NOT NULL AND data.artist_credit_set_id IS NOT NULL
       AND (%s OR song.year_id >= 0)
+      AND data.submitter_id IS DISTINCT FROM %s
 """
 
 
@@ -83,7 +84,9 @@ def _event(cursor, year: int, *, lock: bool = False) -> Event | None:
     )
 
 
-def _songs(cursor, event: Event, *, year=None, country=None, song_ids=None) -> list[dict]:
+def _songs(
+    cursor, event: Event, voter_id: int, *, year=None, country=None, song_ids=None
+) -> list[dict]:
     cursor.execute(
         """
         SELECT song.id, data.title, artist_credit_name(data.artist_credit_set_id) AS artist,
@@ -95,7 +98,7 @@ def _songs(cursor, event: Event, *, year=None, country=None, song_ids=None) -> l
           AND (%s::bigint[] IS NULL OR song.id = ANY(%s::bigint[]))
         ORDER BY (song.year_id < 0), song.year_id DESC, country.name, song.entry_number, song.id
         """,
-        (event.allow_specials, year, year, country, country, song_ids, song_ids),
+        (event.allow_specials, voter_id, year, year, country, country, song_ids, song_ids),
     )
     return cursor.fetchall()
 
@@ -149,7 +152,8 @@ def songs(year: int, user: tuple[int, str]):
             raise ValueError
     except ValueError:
         return {"error": "Invalid year"}, 400
-    return {"songs": _songs(cursor, event, year=song_year, country=request.args.get("country") or None)}
+    country = request.args.get("country") or None
+    return {"songs": _songs(cursor, event, user[0], year=song_year, country=country)}
 
 
 @bp.route("/<int:year>", methods=["GET", "POST"])
@@ -186,17 +190,30 @@ def vote(year: int, user: tuple[int, str]):
             errors.append("Display Name must be at most 64 characters.")
         if country_id not in {country.cc for country in countries}:
             errors.append("Select a country to vote under.")
-        cursor.execute("SELECT song.id " + _ELIGIBLE_ENTRIES, (event.allow_specials,))
+        cursor.execute(
+            "SELECT song.id " + _ELIGIBLE_ENTRIES, (event.allow_specials, voter_id)
+        )
         eligible_ids = {row["id"] for row in cursor.fetchall()}
         votes, vote_errors = parse_ballot_form(request.form, event, eligible_ids)
-        errors.extend(
-            (
-                "Choose songs from closed years and specials."
-                if event.allow_specials else "Choose songs from closed years."
-            )
-            if message == "Votes must reference songs in this show." else message
-            for message in vote_errors
+        cursor.execute(
+            "SELECT id FROM current_song WHERE id = ANY(%s) AND submitter_id = %s",
+            ([song_id for _score, song_id in votes], voter_id),
         )
+        own_ids = {row["id"] for row in cursor.fetchall()}
+        for message in vote_errors:
+            if message != "Votes must reference songs in this show.":
+                errors.append(message)
+                continue
+            if own_ids:
+                errors.append("You cannot vote for your own song.")
+            if any(
+                song_id not in eligible_ids and song_id not in own_ids
+                for _score, song_id in votes
+            ):
+                errors.append(
+                    "Choose songs from closed years and specials."
+                    if event.allow_specials else "Choose songs from closed years."
+                )
         if not errors:
             cursor.execute(
                 """
@@ -248,7 +265,8 @@ def vote(year: int, user: tuple[int, str]):
             if song_id in eligible_ids:
                 selected_scores[song_id] = request.form.get(key, "")
     selected_by_id = {
-        song["id"]: song for song in _songs(cursor, event, song_ids=list(selected_scores))
+        song["id"]: song
+        for song in _songs(cursor, event, voter_id, song_ids=list(selected_scores))
     }
     selected_songs = [
         {**selected_by_id[song_id], "score": score}
@@ -261,7 +279,7 @@ def vote(year: int, user: tuple[int, str]):
                COALESCE(year.special_name, year.id::text) AS year_name,
                song.country_id, country.name AS country_name
         """ + _ELIGIBLE_ENTRIES,
-        (event.allow_specials,),
+        (event.allow_specials, voter_id),
     )
     catalog = cursor.fetchall()
     years = {row["year"]: row["year_name"] for row in catalog}

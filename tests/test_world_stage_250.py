@@ -99,8 +99,8 @@ def catalog(db):
                 data_id = db.execute(
                     """INSERT INTO song_data (
                            song_id, title, artist_credit_set_id, submitter_id
-                       ) VALUES (%s, %s, test_artist_credit('Test Artist'), 2) RETURNING id""",
-                    (song_id, f"Entry {song_id}"),
+                       ) VALUES (%s, %s, test_artist_credit('Test Artist'), %s) RETURNING id""",
+                    (song_id, f"Entry {song_id}", 3 if country == "FR" else 1),
                 ).fetchone()["id"]
                 db.execute(
                     """INSERT INTO song_status (song_id, song_data_id, is_placeholder)
@@ -120,6 +120,7 @@ def catalog(db):
                         "country_id": country,
                         "main": main,
                         "placeholder": placeholder,
+                        "submitter": 3 if country == "FR" else 1,
                     }
                 )
     db.commit()
@@ -169,12 +170,11 @@ def _saved_ballots(db):
     return ballots
 
 
-def test_catalog_filters_only_closed_main_entries_and_optional_specials(
+def test_catalog_filters_only_closed_main_unowned_entries_and_optional_specials(
     client, db, login, catalog
 ):
     event_id, _ = _event(db)
     year_id = _year(db, event_id)
-    login()
     special = min(song["year"] for song in catalog)
 
     @settings(max_examples=40, deadline=None)
@@ -184,8 +184,10 @@ def test_catalog_filters_only_closed_main_entries_and_optional_specials(
         year=st.sampled_from(["", "2024", "2025", str(special)]),
         country=st.sampled_from(["", "US", "ES", "FR"]),
         allow_specials=st.booleans(),
+        voter=st.sampled_from([2, 3]),
     )
-    def property_test(regular_status, special_status, year, country, allow_specials):
+    def property_test(regular_status, special_status, year, country, allow_specials, voter):
+        login(voter)
         statuses = {2024: regular_status, special: special_status, 2025: "open"}
         for song_year, status in statuses.items():
             db.execute("UPDATE year SET status = %s WHERE id = %s", (status, song_year))
@@ -205,6 +207,7 @@ def test_catalog_filters_only_closed_main_entries_and_optional_specials(
             and song["main"]
             and not song["placeholder"]
             and (allow_specials or song["year"] >= 0)
+            and song["submitter"] != voter
             and (not year or song["year"] == int(year))
             and (not country or song["country_id"] == country)
         }
@@ -221,6 +224,7 @@ def test_ballots_replace_ranked_and_pool_votes_without_changing_other_ballots(
         song["id"]
         for song in catalog
         if song["year"] != 2025 and song["main"] and not song["placeholder"]
+        and song["submitter"] == 1
     ]
     expected = {}
 
@@ -331,17 +335,20 @@ def test_ballots_replace_ranked_and_pool_votes_without_changing_other_ballots(
 
 def test_invalid_and_closed_ballots_preserve_saved_votes(client, db, login, catalog):
     event_id, _ = _event(db)
-    login()
+    login(3)
     eligible = [
         song["id"]
         for song in catalog
         if song["year"] != 2025 and song["main"] and not song["placeholder"]
+        and song["submitter"] != 3
     ]
-    ineligible = [
+    own = [
         song["id"]
         for song in catalog
-        if song["year"] == 2025 or not song["main"] or song["placeholder"]
+        if song["year"] != 2025 and song["main"] and not song["placeholder"]
+        and song["submitter"] == 3
     ]
+    ineligible = [song["id"] for song in catalog if song["id"] not in eligible]
     baseline = {
         "nickname": "Saved",
         "country": "ES",
@@ -354,13 +361,14 @@ def test_invalid_and_closed_ballots_preserve_saved_votes(client, db, login, cata
     @settings(max_examples=25, deadline=None)
     @given(
         kind=st.sampled_from(
-            ["duplicate", "ineligible", "unknown", "missing", "repeated", "closed"]
+            ["duplicate", "ineligible", "own", "unknown", "missing", "repeated", "closed"]
         ),
         index=st.integers(0, 2),
         rejected_song=st.sampled_from(ineligible),
+        own_song=st.sampled_from(own),
         unknown_offset=st.integers(1, 10_000),
     )
-    def property_test(kind, index, rejected_song, unknown_offset):
+    def property_test(kind, index, rejected_song, own_song, unknown_offset):
         _set_voting(db, event_id, kind != "closed")
         db.commit()
         form = MultiDict(baseline)
@@ -370,6 +378,8 @@ def test_invalid_and_closed_ballots_preserve_saved_votes(client, db, login, cata
             form[field] = eligible[(index + 1) % 3]
         elif kind == "ineligible":
             form[field] = rejected_song
+        elif kind == "own":
+            form[field] = own_song
         elif kind == "unknown":
             form[field] = max(song["id"] for song in catalog) + unknown_offset
         elif kind == "missing":
@@ -390,6 +400,7 @@ def test_history_uses_event_year_and_song_year_without_publishing_open_votes(
         song["id"]: song
         for song in catalog
         if song["year"] != 2025 and song["main"] and not song["placeholder"]
+        and song["submitter"] == 1
     }
 
     @settings(max_examples=20, deadline=None)
