@@ -24,7 +24,7 @@
                         <td><a href="{{ item.url }}">{{ item.title }}</a></td>
                         <td>
                             {% if item.type == 'entry' %}
-                                {{ item.data.countryName }}, {{ item.data.special or item.data.year }}{% if item.data.special or item.data.entryNumber != 1 %}, entry {{ item.data.entryNumber }}{% endif %}
+                                {{ item.data.countryName }} {{ item.data.special or item.data.year }}{% if item.data.special or item.data.entryNumber != 1 %}, entry {{ item.data.entryNumber }}{% endif %}
                             {% elif item.type == 'country' %}
                                 {{ item.data.countryName }}
                             {% elif item.type in ('year', 'show') and item.data.special %}

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "macros/show_navigation.html" import show_navigation with context %}
 {% from "macros/artists.html" import artist_links %}
-{% block title %}{{ country_name }} — {{ special_name }} {{ show_name }}{% endblock %}
+{% block title %}{{ country_name }} {{ special_name }} {{ show_name }}{% endblock %}
 {% block headercontents %}
     <link rel="stylesheet" href="{{ static('css/results.css') }}">
     <link rel="stylesheet" href="{{ static('css/song-table.css') }}">

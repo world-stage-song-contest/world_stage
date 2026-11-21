@@ -44,7 +44,7 @@
         text.appendChild(title);
         const meta = document.createElement('span');
         meta.className = 'song-meta';
-        meta.textContent = `${song.artist} · ${song.country} · ${song.year}`;
+        meta.textContent = `${song.artist} · ${song.country} ${song.year}`;
         text.appendChild(meta);
         details.appendChild(text);
         card.appendChild(details);

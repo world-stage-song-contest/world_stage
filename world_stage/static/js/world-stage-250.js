@@ -41,7 +41,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const name = document.createElement('strong');
         name.textContent = songName(song);
         const country = document.createElement('span');
-        country.textContent = `${song.country_name} · ${song.year_name}`;
+        country.textContent = `${song.country_name} ${song.year_name}`;
         details.append(name, country);
         return details;
     }

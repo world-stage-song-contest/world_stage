@@ -43,7 +43,7 @@
                 {% else %}
                 <a class="song-title" href="{{ url_for('country.details', code=song.cc, year=song.year_id, entry_number=song.entry_number) }}">{{ song.title }}</a>
                 {% endif %}
-                <span class="song-meta">{{ song.artist }} · {{ song.country }} · {{ song.special_name or song.year_id }}</span>
+                <span class="song-meta">{{ song.artist }} · {{ song.country }} {{ song.special_name or song.year_id }}</span>
             </div>
         </div>
         <button type="submit" form="remove-song-{{ song.id }}">Remove</button>
