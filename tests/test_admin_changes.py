@@ -227,13 +227,14 @@ def test_audit_pages_preserve_events_and_timestamp_groups(
             ):
                 timestamp = origin + timedelta(seconds=second)
                 if kind == "data":
-                    data_id = db.execute(
+                    data = db.execute(
                         """INSERT INTO song_data (
                                song_id, title, artist_credit_set_id, created_at, changed_by
-                           ) VALUES (%s, %s, %s, %s, 2) RETURNING id""",
+                           ) VALUES (%s, %s, %s, %s, 2) RETURNING id, created_at""",
                         (song_id, f"Title {index}", initial["artist_credit_set_id"], timestamp),
-                    ).fetchone()["id"]
-                    expected.append((timestamp, data_id, "d"))
+                    ).fetchone()
+                    data_id = data["id"]
+                    expected.append((data["created_at"], data_id, "d"))
                 else:
                     status = ("accepted" if accepted else "pending", placeholder)
                     status_id = db.execute(
@@ -262,7 +263,10 @@ def test_audit_pages_preserve_events_and_timestamp_groups(
                 assert [
                     (parsedate_to_datetime(row["changed_at"]), row["id"], row["source"])
                     for row in rows
-                ] == expected_page
+                ] == [
+                    (changed_at.replace(microsecond=0), event_id, source)
+                    for changed_at, event_id, source in expected_page
+                ]
                 filtered = load_page({
                     **parameters,
                     "filters": json.dumps([{"field": "year_id", "to": 2025}]),
@@ -273,7 +277,7 @@ def test_audit_pages_preserve_events_and_timestamp_groups(
                 if not remaining:
                     assert page["next_before"] is None
                     break
-                assert page["next_before"] == boundary.isoformat()
+                assert datetime.fromisoformat(page["next_before"]) == boundary
                 parameters["before"] = page["next_before"]
 
     property_test()

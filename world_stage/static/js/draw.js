@@ -363,11 +363,7 @@ async function selectCountryFromPot(allCountries, eligibleCountries) {
  */
 async function getShowSlot(selected, currentShow) {
     const allSlots = [...currentShow.querySelectorAll(".show-country.transparent")];
-    // Match by song id when present (handles specials with duplicate
-    // country codes), falling back to country code for legacy callers.
-    const suitableSlot = selected.dataset.id
-        ? currentShow.querySelector(`.show-country[data-id="${selected.dataset.id}"]`)
-        : currentShow.querySelector(`.show-country[data-code="${selected.dataset.code}"]`);
+    const suitableSlot = currentShow.querySelector(`.show-country[data-id="${selected.dataset.id}"]`);
     await animateElementSelect(suitableSlot, allSlots, cmpItems);
     return suitableSlot;
 }

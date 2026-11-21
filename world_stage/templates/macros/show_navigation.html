@@ -8,6 +8,7 @@
         ('predictions', 'show_predictions', 'special_predictions', 'Predictions', true),
         ('play', 'show_play', 'special_show_play', 'Play', true),
         ('qualifiers', 'qualifiers', 'special_qualifiers', 'Qualifiers', nav.can_manage and nav.show.progressions),
+        ('special_qualifiers', 'manage_special_qualifiers', 'manage_special_year_qualifiers', 'Special Qualifiers', nav.can_manage and nav.show.progressions),
         ('penalty', 'show_penalty', 'special_show_penalty', 'Penalty', nav.can_manage and nav.show.penalizes_non_voters),
         ('voters', 'show_voters', 'special_show_voters', 'Voters', nav.can_view_voters)
     ] %}

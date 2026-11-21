@@ -17,13 +17,13 @@
     <tbody>
     {% for show in shows %}
         <tr>
-            <td>{{ (show.year | string ~ " ") if show.year else "" }}{{ show.show_name }}</td>
+            <td>{{ ((show.special_name or show.year) | string ~ " ") if show.year is not none else "" }}{{ show.show_name }}</td>
             <td>{{ show.prediction_count }}</td>
             <td>
-                {% if show.year and show.prediction_count > 0 %}
+                {% if show.prediction_count > 0 and show.special_short_name %}
+                <a href="{{ url_for('year.special_predictions', short_name=show.special_short_name, show=show.short_name) }}">View predictions &amp; odds</a>
+                {% elif show.prediction_count > 0 and show.year is not none %}
                 <a href="{{ url_for('year.show_predictions', year=show.year, show=show.short_name) }}">View predictions &amp; odds</a>
-                {% elif show.prediction_count > 0 %}
-                <a href="{{ url_for('year.show_predictions', year='specials', show=show.short_name) }}">View predictions &amp; odds</a>
                 {% else %}
                 <span class="muted">No predictions yet</span>
                 {% endif %}

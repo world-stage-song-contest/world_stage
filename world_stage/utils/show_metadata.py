@@ -1,17 +1,19 @@
 from urllib.parse import urlsplit
 
 
-def is_media_url(value: object) -> bool:
+def _http_url(value: object):
     if not isinstance(value, str) or any(c.isspace() for c in value):
-        return False
+        return None
     try:
         url = urlsplit(value)
-        return (
-            url.scheme in ("http", "https")
-            and url.netloc.lower() == "media.world-stage.org"
-        )
     except ValueError:
-        return False
+        return None
+    return url if url.scheme in ("http", "https") and url.hostname else None
+
+
+def is_media_url(value: object) -> bool:
+    url = _http_url(value)
+    return url is not None and url.netloc.lower() == "media.world-stage.org"
 
 
 def validate_metadata(metadata: object, *, year: bool = False) -> str | None:
@@ -22,7 +24,7 @@ def validate_metadata(metadata: object, *, year: bool = False) -> str | None:
             if key in metadata and not isinstance(metadata[key], bool):
                 return f"{key} must be a boolean."
         poster = metadata.get("poster_url")
-        if poster is not None and poster != "" and not is_media_url(poster):
+        if poster is not None and poster != "" and _http_url(poster) is None:
             return "Video cover URL must be an HTTP or HTTPS URL or null."
     else:
         if metadata.get("opening") is not None and not is_media_url(metadata["opening"]):

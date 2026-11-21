@@ -21,7 +21,10 @@ def _unfolded_lines(body: str) -> list[str]:
 
 @given(
     summaries=st.lists(
-        st.text(alphabet=st.characters(blacklist_characters="\r")), max_size=5
+        st.text(
+            alphabet=st.characters(blacklist_categories=("Cs",), blacklist_characters="\r")
+        ),
+        max_size=5,
     )
 )
 def test_calendar_lines_are_folded_and_summaries_round_trip(summaries):

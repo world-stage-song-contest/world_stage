@@ -42,8 +42,8 @@ def _join_text(value) -> str | None:
 def parse_artist_credits(data: dict) -> list[dict]:
     """Validate the structured artist credits in an API request.
 
-    Older clients may continue sending a single ``artist`` string. It is
-    represented as one canonical artist whose stage name is the same string.
+    A single ``artist`` string is also accepted, because form requests cannot
+    send structured credits. It becomes one artist with the same stage name.
     """
     raw = data.get("artists")
     if raw is None:

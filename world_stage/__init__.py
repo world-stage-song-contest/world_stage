@@ -390,7 +390,6 @@ def create_app(config: dict | None = None) -> Flask:
         messages,
         playlist,
         radio,
-        results,
         revote,
         search,
         session,
@@ -405,7 +404,6 @@ def create_app(config: dict | None = None) -> Flask:
     app.register_blueprint(vote.bp)
     app.register_blueprint(world_stage_250.bp)
     app.register_blueprint(calendar_feed.bp)
-    app.register_blueprint(results.bp)
     app.register_blueprint(session.bp)
     app.register_blueprint(member.bp)
     app.register_blueprint(messages.bp)

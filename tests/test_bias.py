@@ -357,6 +357,7 @@ def test_genre_bias_matches_language_bias_for_the_same_current_song_groups(app, 
                 _add_ballots(cursor, show_id, songs, official)
                 _add_ballots(cursor, show_id, songs, revote, "revote")
 
+            cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
             params = (*bounds, include_revotes)
             genre_rows = cursor.execute(
                 "SELECT * FROM user_genre_bias(1, %s, %s, %s)",

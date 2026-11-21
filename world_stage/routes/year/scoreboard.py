@@ -20,11 +20,6 @@ from .penalty import _show_penalties
 from .themes import scoreboard_theme
 
 
-def _scoreboard_theme(year_id: int) -> dict:
-    """Backward-compatible wrapper for scoreboard theme resolution."""
-    return scoreboard_theme(year_id)
-
-
 def _scoreboard_data(show_data, songs) -> dict:
     """Build scoreboard payload with a fixed number of bulk queries."""
     cursor = get_db().cursor()
@@ -143,7 +138,7 @@ def special_scoreboard(short_name: str, show: str, user, permissions: UserPermis
         special=short_name,
         special_name=special_year["special_name"],
         song_title_labels=True,
-        **_scoreboard_theme(_year),
+        **scoreboard_theme(_year),
     )
 
 
@@ -198,7 +193,7 @@ def scoreboard(year: int, show: str, user, permissions: UserPermissions):
         year=year,
         show_name=show_data.name,
         song_title_labels=show_data.national_final_id is not None,
-        **_scoreboard_theme(_year),
+        **scoreboard_theme(_year),
     )
 
 
