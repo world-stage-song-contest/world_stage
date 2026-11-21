@@ -26,7 +26,7 @@
 
 <h3>Songs</h3>
 <p id="play-playlist-link" {% if not songs %}hidden{% endif %}><a class="button" href="{{ url_for('playlist.custom_play', playlist_id=playlist.id) }}">Play playlist</a></p>
-<p id="playlist-empty-message" {% if songs %}hidden{% endif %}>This playlist is empty. Search below to add its first song.</p>
+<p id="playlist-empty-message" {% if songs %}hidden{% endif %}>This playlist is empty.</p>
 <form method="post" action="{{ url_for('member.playlist_reorder', playlist_id=playlist.id) }}" id="playlist-order-form">
 <fieldset class="predictions" id="sortable-list" {% if not songs %}hidden{% endif %}>
     <legend>Playlist order</legend>

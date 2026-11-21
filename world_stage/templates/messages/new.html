@@ -14,7 +14,6 @@
 {% endblock %}
 {% block content %}
 <div class="message-form-shell">
-    <p class="message-muted">Choose one person for a direct message or several for a group.</p>
 
     {% if error %}<p class="error">{{ error }}</p>{% endif %}
 
@@ -40,7 +39,6 @@
                     <input id="admin_accessible" name="admin_accessible" type="checkbox"
                            {% if values.admin_accessible %}checked{% endif %}>
                     <label for="admin_accessible">Allow administrators to access this conversation</label>
-                    <br><small>All administrators will be able to read and reply.</small>
                     {% endif %}
                 </div>
             </div>
@@ -60,7 +58,6 @@
             <div><label class="req" for="body">Message</label></div>
             <textarea class="stretchable" id="body" name="body" rows="12" cols="60" required
                       maxlength="{{ max_message_length }}">{{ values.body or '' }}</textarea>
-            <small>Maximum {{ max_message_length }} characters. Line breaks are preserved.</small>
         </fieldset>
 
         <div class="buttons">

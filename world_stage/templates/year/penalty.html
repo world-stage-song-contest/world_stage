@@ -31,11 +31,7 @@
     }
 </style>
 
-<p>
-    Each checked submitter will have <strong>{{ max_point }}</strong> points
-    deducted from their entry's score in this show. Unchecking a row that
-    was previously penalised clears the penalty.
-</p>
+<p><strong>Penalty:</strong> {{ max_point }} points</p>
 
 {% if candidates %}
 <form id="penalty-form">

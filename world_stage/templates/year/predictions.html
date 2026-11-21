@@ -131,9 +131,9 @@
                 <th class="sticky">Country</th>
                 <th>Artist</th>
                 <th>Title</th>
-                <th title="Actual finishing place">Place</th>
+                <th>Place</th>
                 <th title="Predicted finishing position (weighted prediction points)">Pred</th>
-                <th class="odds-col" title="Probability of qualifying based on predictions">
+                <th class="odds-col">
                     {% if n_qualifiers > 0 %}Qualify odds{% else %}Win odds{% endif %}
                 </th>
             {% for username in predictors.keys() %}

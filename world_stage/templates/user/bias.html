@@ -65,19 +65,19 @@
         <tr>
             <th>#</th>
             <th>{{ bias_type.capitalize() }}</th>
-            <th title="Times you saw one of this {{ bias_type }}'s entries">Votings</th>
-            <th class="detail-col" title="Votings where you awarded any points">Non-blank</th>
-            <th class="detail-col" title="Votings where you awarded the maximum score">Max</th>
-            <th title="Points you actually awarded">Given</th>
-            <th title="Points the other voters' consensus predicts you'd award">Expected</th>
-            <th aria-sort="descending" title="Bias score: 100 × ln((given+10)/(expected+10)). Positive = you favour them, negative = you snub them; symmetric and doesn't blow up on strong snubs.">Bias</th>
-            <th class="detail-col" title="Raw ratio of given to expected, as a percentage — intuitive, but unbounded and saturates for strong snubs.">Ratio</th>
-            <th class="detail-col" title="Evidence strength: (given − expected) / √expected">z</th>
+            <th>Votings</th>
+            <th class="detail-col">Non-blank</th>
+            <th class="detail-col">Max</th>
+            <th>Given</th>
+            <th>Expected</th>
+            <th aria-sort="descending">Bias</th>
+            <th class="detail-col">Ratio</th>
+            <th class="detail-col">z</th>
             {% if bias_type == 'user' %}
-            <th title="Points this user awarded your entries">Received</th>
-            <th title="Given − Received">Deficit</th>
-            <th class="detail-col" title="Votings where this user awarded your entries any points">Got any</th>
-            <th class="detail-col" title="Votings where this user awarded your entries the maximum score">Got max</th>
+            <th>Received</th>
+            <th>Deficit</th>
+            <th class="detail-col">Got any</th>
+            <th class="detail-col">Got max</th>
             {% endif %}
         </tr>
     </thead>

@@ -78,19 +78,19 @@
         <tr>
             <th>#</th>
             <th>Voter</th>
-            <th title="Times this voter saw one of the subject's entries">Votings</th>
-            <th class="detail-col" title="Votings where this voter awarded any points">Non-blank</th>
-            <th class="detail-col" title="Votings where this voter awarded the maximum score">Max</th>
-            <th title="Points they actually awarded">Given</th>
-            <th title="Points the other voters' consensus predicts they'd award">Expected</th>
-            <th aria-sort="descending" title="Bias score: 100 × ln((given+10)/(expected+10)). Positive = they favour the subject, negative = they snub them; symmetric and doesn't blow up on strong snubs.">Bias</th>
-            <th class="detail-col" title="Raw ratio of given to expected, as a percentage — intuitive, but unbounded and saturates for strong snubs.">Ratio</th>
-            <th class="detail-col" title="Evidence strength: (given − expected) / √expected">z</th>
+            <th>Votings</th>
+            <th class="detail-col">Non-blank</th>
+            <th class="detail-col">Max</th>
+            <th>Given</th>
+            <th>Expected</th>
+            <th aria-sort="descending">Bias</th>
+            <th class="detail-col">Ratio</th>
+            <th class="detail-col">z</th>
             {% if subject_type == 'user' %}
-            <th title="Points the subject awarded this voter's entries">Received</th>
-            <th title="Given − Received">Deficit</th>
-            <th class="detail-col" title="Votings where the subject awarded this voter's entries any points">Got any</th>
-            <th class="detail-col" title="Votings where the subject awarded this voter's entries the maximum score">Got max</th>
+            <th>Received</th>
+            <th>Deficit</th>
+            <th class="detail-col">Got any</th>
+            <th class="detail-col">Got max</th>
             {% endif %}
         </tr>
     </thead>

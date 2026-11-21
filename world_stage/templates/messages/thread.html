@@ -79,7 +79,6 @@
             <div><label class="req" for="body">Message</label></div>
             <textarea class="stretchable" id="body" name="body" rows="8" cols="60" required
                       maxlength="{{ max_message_length }}">{{ reply_body or '' }}</textarea>
-            <small>Maximum {{ max_message_length }} characters. Line breaks are preserved.</small>
         </fieldset>
         <div class="buttons"><button type="submit">Send reply</button></div>
     </form>

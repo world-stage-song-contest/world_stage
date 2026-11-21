@@ -40,13 +40,13 @@
 <form method="POST"{% block vote_form_attributes %}{% endblock %}>
     <fieldset class="grid-3">
         <legend>User data</legend>
-            <label class="req" title="Your submitter name. It's autofilled and can't be edited." for="username">Voter Name</label>
+            <label class="req" for="username">Voter Name</label>
             <div></div>
             <input type="text" name="username" id="username" value="{{ username or "" }}" maxlength="64" required readonly>
-            <label title="The name you want to be displayed on the scoreboard." for="nickname">Display Name</label>
+            <label for="nickname">Display Name</label>
             <div></div>
             <input type="text" name="nickname" id="nickname" value="{{ nickname or "" }}" maxlength="64">
-            <label class="req" title="The country to display on the scoreboard." for="country">Country</label>
+            <label class="req" for="country">Country</label>
             <div class="flag-container">
                 <img class="flag flag-image" id="display-flag"
                      src="{{ flag_url(selected_country or 'XX', 30) }}"
@@ -128,18 +128,14 @@
         </fieldset>
         {% endblock %}
     {% if point_system.kind == 'pool' %}
+    {% set pool = point_system.metadata %}
     <p class="pool-rules">
-        Distribute {{ point_system.metadata.total_points }} points among
-        {% if point_system.metadata.max_items %}
-        {{ point_system.metadata.min_items }} to {{ point_system.metadata.max_items }} songs.
-        {% else %}
-        at least {{ point_system.metadata.min_items }} songs.
-        {% endif %}
-        {% if point_system.metadata.max_points_per_item %}
-        Use at most {{ point_system.metadata.max_points_per_item }} points per song.
-        {% endif %}
-        Each song you vote for must receive at least {{ point_system.metadata.get('min_points_per_item', 1) }} points.
-        {% if point_system.metadata.require_all_points %}Use all your points.{% else %}You may leave points unused.{% endif %}
+        <strong>Total points:</strong> {{ pool.total_points }}<br>
+        <strong>Min. songs:</strong> {{ pool.min_items }}<br>
+        {% if pool.max_items %}<strong>Max. songs:</strong> {{ pool.max_items }}<br>{% endif %}
+        <strong>Min. points per song:</strong> {{ pool.get('min_points_per_item', 1) }}<br>
+        {% if pool.max_points_per_item %}<strong>Max. points per song:</strong> {{ pool.max_points_per_item }}<br>{% endif %}
+        <strong>All points required:</strong> {{ 'Yes' if pool.require_all_points else 'No' }}
     </p>
     {% endif %}
     <div class="vote-actions">

@@ -823,7 +823,6 @@ function initializeDatabaseWorkbench() {
         const dialog = byId("db-parameter-dialog");
         const fields = byId("db-parameter-fields");
         fields.replaceChildren();
-        byId("db-parameter-description").textContent = "Fill in the values for this run.";
         for (const parameter of parameters) {
             const label = document.createElement("label");
             label.textContent = parameter.label || parameter.name;

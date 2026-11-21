@@ -5,7 +5,7 @@
     selected_id='participant_id',
     selected_label='Participants',
     required=true,
-    help_text='Select users on either side, then use Add or Remove to move them.'
+    help_text=none
 ) %}
 {% set selected_ids = participant_ids or [] %}
 <div class="span-fieldset participant-field">
@@ -49,7 +49,7 @@
             {% endfor %}
         </div>
     </div>
-    <small>{{ help_text }}</small>
+    {% if help_text %}<small>{{ help_text }}</small>{% endif %}
     <noscript><small class="error">JavaScript is required to change participants.</small></noscript>
 </div>
 {% endmacro %}

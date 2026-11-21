@@ -48,7 +48,6 @@
     </style>
 {% endblock %}
 {% block content %}
-    <p>Here you can configure the settings for the World Stage Song Contest.</p>
     <p>Your theme is cached in this browser and also saved to your account when signed in.</p>
     {% if message %}
         <p class="success">{{ message }}</p>
@@ -152,7 +151,6 @@
                 {% endfor %}
             </select>
         </fieldset>
-        <small>Detected from this browser when no timezone has been saved. You can override it.</small>
         <div><input type="submit" value="Save notifications"></div>
     </form>
     <script>

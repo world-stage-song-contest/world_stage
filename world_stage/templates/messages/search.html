@@ -12,7 +12,6 @@
     {% if is_admin %}<a class="nav-item" href="{{ url_for('admin.messages_inbox') }}"><i class="ph-fill ph-shield"></i> Admin inbox</a>{% endif %}
 {% endblock %}
 {% block content %}
-<p class="message-muted">Search message text or narrow results by conversation details.</p>
 
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 
@@ -89,7 +88,7 @@
     {% endfor %}
 </div>
 {% elif request.query_string and not error %}
-<div class="message-empty-state compact"><h2>No matching messages</h2><p>Try removing one or more filters.</p></div>
+<div class="message-empty-state compact"><h2>No matching messages</h2></div>
 {% endif %}
 
 <nav class="message-pagination" aria-label="Search result pages">
