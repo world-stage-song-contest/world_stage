@@ -94,9 +94,11 @@ def _equivalent_point_systems(first, second):
     )
 
 
-def _event_from_db(cursor, event_id):
+def _event_from_db(cursor, year):
     cursor.execute(
         """SELECT event.id, event.show_name AS name, event.year_id, event.date,
+                  COALESCE((event.metadata->>'allow_specials')::boolean, true)
+                      AS allow_specials,
                   event.point_system_id, point_system.kind, point_system.metadata,
                   COALESCE(event.voting_opens <= CURRENT_TIMESTAMP AND
                       (event.voting_closes IS NULL OR event.voting_closes >= CURRENT_TIMESTAMP),
@@ -106,8 +108,8 @@ def _event_from_db(cursor, event_id):
                             AND votes.result_mode = 'official') AS has_votes
            FROM show event
            JOIN point_system ON point_system.id = event.point_system_id
-           WHERE event.id = %s AND event.show_type = 'ws250'""",
-        (event_id,),
+           WHERE event.year_id = %s AND event.show_type = 'ws250'""",
+        (year,),
     )
     event = cursor.fetchone()
     if event is None:
@@ -120,7 +122,7 @@ def _render_management(event=None, error=None):
     cursor.execute("SELECT id, kind, metadata FROM point_system ORDER BY id")
     point_systems = cursor.fetchall()
     cursor.execute(
-        """SELECT id, show_name AS name,
+        """SELECT id, year_id, show_name AS name,
                   COALESCE(voting_opens <= CURRENT_TIMESTAMP AND
                       (voting_closes IS NULL OR voting_closes >= CURRENT_TIMESTAMP),
                       false) AS voting_open
@@ -154,25 +156,24 @@ def _event_fields(cursor):
         "INSERT INTO year (id, status) VALUES (%s, 'open') ON CONFLICT (id) DO NOTHING",
         (year,),
     )
-    return name, year, date
+    return {"name": name, "allow_specials": "allow_specials" in request.form}, year, date
 
 
-@bp.route("/world-stage-250", methods=["GET", "POST"])
+@bp.route("/ws250", methods=["GET", "POST"])
 def world_stage_250_index():
     if request.method == "GET":
         return _render_management()
     db = get_db()
     cursor = db.cursor()
     try:
-        name, year, date = _event_fields(cursor)
+        metadata, year, date = _event_fields(cursor)
         system = _point_system_from_form(cursor)
         cursor.execute(
             """INSERT INTO show (
                    show_type, year_id, metadata, date, point_system_id, status, hidden
-               ) VALUES ('ws250', %s, %s, %s, %s, 'none', true) RETURNING id""",
-            (year, Jsonb({"name": name}), date, system["id"]),
+               ) VALUES ('ws250', %s, %s, %s, %s, 'none', true)""",
+            (year, Jsonb(metadata), date, system["id"]),
         )
-        event_id = fetchone(cursor)["id"]
         db.commit()
     except UniqueViolation:
         db.rollback()
@@ -180,19 +181,21 @@ def world_stage_250_index():
     except ValueError as exc:
         db.rollback()
         return _render_management(error=str(exc)), 400
-    return redirect(url_for("admin.world_stage_250_edit", event_id=event_id))
+    return redirect(url_for("admin.world_stage_250_edit", year=year))
 
 
-@bp.route("/world-stage-250/<int:event_id>", methods=["GET", "POST"])
-def world_stage_250_edit(event_id):
+@bp.route("/ws250/<int:year>", methods=["GET", "POST"])
+def world_stage_250_edit(year):
     db = get_db()
     cursor = db.cursor()
     if request.method == "GET":
-        return _render_management(_event_from_db(cursor, event_id))
+        return _render_management(_event_from_db(cursor, year))
     cursor.execute(
-        "SELECT id FROM show WHERE id = %s AND show_type = 'ws250' FOR UPDATE", (event_id,)
+        "SELECT id FROM show WHERE year_id = %s AND show_type = 'ws250' FOR UPDATE", (year,)
     )
-    event = _event_from_db(cursor, event_id)
+    event = _event_from_db(cursor, year)
+    event_id = event["id"]
+    target_year = year
     try:
         action = request.form.get("action", "save")
         if action in ("open", "close"):
@@ -206,14 +209,14 @@ def world_stage_250_edit(event_id):
                  event_id),
             )
         elif action == "save":
-            name, year, date = _event_fields(cursor)
+            metadata, target_year, date = _event_fields(cursor)
             system = _point_system_from_form(cursor)
             if event["has_votes"] and not _equivalent_point_systems(event, system):
                 raise ValueError("The voting system cannot change after votes have been submitted.")
             cursor.execute(
                 """UPDATE show SET metadata = metadata || %s, year_id = %s, date = %s,
                                   point_system_id = %s WHERE id = %s""",
-                (Jsonb({"name": name}), year, date, system["id"], event_id),
+                (Jsonb(metadata), target_year, date, system["id"], event_id),
             )
         else:
             raise ValueError("Unknown action.")
@@ -221,10 +224,10 @@ def world_stage_250_edit(event_id):
     except UniqueViolation:
         db.rollback()
         return _render_management(
-            _event_from_db(cursor, event_id),
+            _event_from_db(cursor, year),
             error="This year already has a World Stage 250 show.",
         ), 400
     except ValueError as exc:
         db.rollback()
-        return _render_management(_event_from_db(cursor, event_id), error=str(exc)), 400
-    return redirect(url_for("admin.world_stage_250_edit", event_id=event_id))
+        return _render_management(_event_from_db(cursor, year), error=str(exc)), 400
+    return redirect(url_for("admin.world_stage_250_edit", year=target_year))

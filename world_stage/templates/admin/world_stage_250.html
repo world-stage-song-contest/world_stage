@@ -4,7 +4,9 @@
     <a class="nav-item" href="{{ url_for('admin.world_stage_250_index') }}">World Stage 250</a>
     {% if event %}
     <span class="nav-separator"></span>
-    <a class="nav-item" href="{{ url_for('admin.world_stage_250_edit', event_id=event.id) }}">{{ event.name }}</a>
+    <a class="nav-item" href="{{ url_for('admin.world_stage_250_edit', year=event.year_id) }}">{{ event.name }}</a>
+    <a class="nav-item" href="{{ url_for('world_stage_250.results', year=event.year_id) }}">Results Summary</a>
+    <a class="nav-item" href="{{ url_for('world_stage_250.detailed_results', year=event.year_id) }}">Detailed Results</a>
     {% endif %}
 {% endblock %}
 {% block headercontents %}
@@ -45,7 +47,7 @@
     <tbody>
     {% for item in events %}
     <tr>
-        <td><a href="{{ url_for('admin.world_stage_250_edit', event_id=item.id) }}">{{ item.name }}</a></td>
+        <td><a href="{{ url_for('admin.world_stage_250_edit', year=item.year_id) }}">{{ item.name }}</a></td>
         <td>{{ 'Open' if item.voting_open else 'Closed' }}</td>
     </tr>
     {% endfor %}
@@ -64,6 +66,9 @@
         <label for="date">Date</label>
         <input id="date" name="date" type="date"
                value="{{ form.get('date', '') if form else (event.date.strftime('%Y-%m-%d') if event and event.date else '') }}">
+        <label for="allow_specials">Allow specials</label>
+        <input type="checkbox" id="allow_specials" name="allow_specials"
+               {% if (form.get('allow_specials') if form else (event.allow_specials if event else true)) %}checked{% endif %}>
         <label class="req" for="point_system_id">Voting system</label>
         {% set selected_system = event.point_system_id|string if event else '1' %}
         {% if form and not (event and event.has_votes) %}

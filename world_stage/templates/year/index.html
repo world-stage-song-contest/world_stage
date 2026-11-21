@@ -83,7 +83,7 @@
             {% set item_url = url_for('year.special', short_name=item.special_short_name) %}
         {% elif kind == 'ws250' %}
             {% set label = item.year_id %}
-            {% set item_url = url_for('world_stage_250.results', event_id=item.id) if item.status == 'full' and not item.voting_open else none %}
+            {% set item_url = url_for('world_stage_250.results', year=item.year_id) if item.status == 'full' and not item.voting_open else none %}
         {% else %}
             {% set label = item.id %}
             {% set item_url = url_for('year.year', year=item.id) %}
@@ -99,7 +99,7 @@
                     {% endfor %}
                 </td>
                 {% elif kind == 'ws250' and item.voting_open %}
-                <td colspan="14" class="ongoing-shows"><a href="{{ url_for('world_stage_250.vote', event_id=item.id) }}">Vote</a></td>
+                <td colspan="14" class="ongoing-shows"><a href="{{ url_for('world_stage_250.vote', year=item.year_id) }}">Vote</a></td>
                 {% elif winner %}
                 <td>{{ podium_song(winner) }}</td>
                 <td class="artist"><div class="song-artist">{{ artist_links(winner) }}</div></td>

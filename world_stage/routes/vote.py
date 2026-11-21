@@ -215,7 +215,7 @@ def index():
                 "show_type": row["show_type"],
                 "short_name": url_short,
                 "vote_url": (
-                    url_for("world_stage_250.vote", event_id=row["id"])
+                    url_for("world_stage_250.vote", year=row["year"])
                     if row["show_type"] == "ws250"
                     else url_for("vote.vote", show=url_short)
                 ),
@@ -249,7 +249,7 @@ def vote(show: str, user: tuple[int, str]):
         return render_template("error.html", error="Show not found"), 404
 
     if show_data.local_short_name == "ws250":
-        return redirect(url_for("world_stage_250.vote", event_id=show_data.id))
+        return redirect(url_for("world_stage_250.vote", year=show_data.year))
 
     if (
         show_data.national_final_id is not None
@@ -421,7 +421,7 @@ def vote_post(show: str, user: tuple[int, str]):
         return render_template("error.html", error="Show not found"), 404
 
     if show_data.local_short_name == "ws250":
-        return redirect(url_for("world_stage_250.vote", event_id=show_data.id), code=307)
+        return redirect(url_for("world_stage_250.vote", year=show_data.year), code=307)
 
     if (
         show_data.national_final_id is not None

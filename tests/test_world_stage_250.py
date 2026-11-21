@@ -45,6 +45,10 @@ def _event(db, kind="ranked"):
     return event_id, system_id
 
 
+def _year(db, event_id):
+    return db.execute("SELECT year_id FROM show WHERE id = %s", (event_id,)).fetchone()["year_id"]
+
+
 def _set_voting(db, event_id, opened):
     db.execute(
         """UPDATE show
@@ -165,8 +169,11 @@ def _saved_ballots(db):
     return ballots
 
 
-def test_catalog_filters_only_closed_main_entries_including_specials(client, db, login, catalog):
+def test_catalog_filters_only_closed_main_entries_and_optional_specials(
+    client, db, login, catalog
+):
     event_id, _ = _event(db)
+    year_id = _year(db, event_id)
     login()
     special = min(song["year"] for song in catalog)
 
@@ -176,14 +183,19 @@ def test_catalog_filters_only_closed_main_entries_including_specials(client, db,
         special_status=st.sampled_from(["open", "ongoing", "closed"]),
         year=st.sampled_from(["", "2024", "2025", str(special)]),
         country=st.sampled_from(["", "US", "ES", "FR"]),
+        allow_specials=st.booleans(),
     )
-    def property_test(regular_status, special_status, year, country):
+    def property_test(regular_status, special_status, year, country, allow_specials):
         statuses = {2024: regular_status, special: special_status, 2025: "open"}
-        for year_id, status in statuses.items():
-            db.execute("UPDATE year SET status = %s WHERE id = %s", (status, year_id))
+        for song_year, status in statuses.items():
+            db.execute("UPDATE year SET status = %s WHERE id = %s", (status, song_year))
+        db.execute(
+            "UPDATE show SET metadata = metadata || %s WHERE id = %s",
+            (Jsonb({"allow_specials": allow_specials}), event_id),
+        )
         db.commit()
         response = client.get(
-            f"/world-stage-250/{event_id}/songs", query_string={"year": year, "country": country}
+            f"/ws250/{year_id}/songs", query_string={"year": year, "country": country}
         )
         assert response.status_code == 200
         expected = {
@@ -192,6 +204,7 @@ def test_catalog_filters_only_closed_main_entries_including_specials(client, db,
             if statuses[song["year"]] == "closed"
             and song["main"]
             and not song["placeholder"]
+            and (allow_specials or song["year"] >= 0)
             and (not year or song["year"] == int(year))
             and (not country or song["country_id"] == country)
         }
@@ -243,13 +256,14 @@ def test_ballots_replace_ranked_and_pool_votes_without_changing_other_ballots(
             form.update(
                 {f"song-{song_id}": score for song_id, score in zip(order, pool, strict=True)}
             )
-        assert client.post(f"/world-stage-250/{event_id}", data=form).status_code == 200
+        year = _year(db, event_id)
+        assert client.post(f"/ws250/{year}", data=form).status_code == 200
         expected[event_id, voter] = {
             "nickname": nickname or None,
             "country": country,
             "votes": votes,
         }
-        assert client.get(f"/world-stage-250/{event_id}").status_code == 200
+        assert client.get(f"/ws250/{year}").status_code == 200
         replacement_id = system_id
         if system_change != "same":
             metadata = db.execute(
@@ -270,12 +284,12 @@ def test_ballots_replace_ranked_and_pool_votes_without_changing_other_ballots(
             ).fetchone()["id"]
             db.commit()
         login(1)
-        year = db.execute(
-            "SELECT year_id FROM show WHERE id = %s", (event_id,)
-        ).fetchone()["year_id"]
         response = client.post(
-            f"/admin/world-stage-250/{event_id}",
-            data={"name": "Edited event", "year": year, "point_system_id": replacement_id},
+            f"/admin/ws250/{year}",
+            data={
+                "name": "Edited event", "year": year, "point_system_id": replacement_id,
+                "allow_specials": "on",
+            },
         )
         accepted = system_change != "different"
         assert response.status_code == (302 if accepted else 400)
@@ -333,7 +347,8 @@ def test_invalid_and_closed_ballots_preserve_saved_votes(client, db, login, cata
         "country": "ES",
         **{f"pts-{score}": song for score, song in zip([12, 10, 8], eligible[:3], strict=True)},
     }
-    assert client.post(f"/world-stage-250/{event_id}", data=baseline).status_code == 200
+    url = f"/ws250/{_year(db, event_id)}"
+    assert client.post(url, data=baseline).status_code == 200
     before = _saved_ballots(db)
 
     @settings(max_examples=25, deadline=None)
@@ -361,7 +376,7 @@ def test_invalid_and_closed_ballots_preserve_saved_votes(client, db, login, cata
             del form[field]
         elif kind == "repeated":
             form.add(field, form[field])
-        assert client.post(f"/world-stage-250/{event_id}", data=form).status_code == 400
+        assert client.post(url, data=form).status_code == 400
         assert _saved_ballots(db) == before
 
     property_test()
@@ -392,7 +407,7 @@ def test_history_uses_event_year_and_song_year_without_publishing_open_votes(
         login(voter)
         scores = dict(zip(songs, [12, 10, 8], strict=True))
         response = client.post(
-            f"/world-stage-250/{event_id}",
+            f"/ws250/{_year(db, event_id)}",
             data={"country": "ES", **{f"pts-{score}": song for song, score in scores.items()}},
         )
         assert response.status_code == 200
@@ -442,7 +457,7 @@ def test_management_controls_voting_and_requires_admin_access(client, db, login)
     def property_test(name, year, points, actions):
         login(1)
         response = client.post(
-            "/admin/world-stage-250",
+            "/admin/ws250",
             data={
                 "name": f" {name} ",
                 "year": year,
@@ -451,12 +466,15 @@ def test_management_controls_voting_and_requires_admin_access(client, db, login)
             },
         )
         assert response.status_code == 302
-        event_id = int(response.location.rsplit("/", 1)[1])
+        assert response.location == f"/admin/ws250/{year}"
+        event_id = db.execute(
+            "SELECT id FROM show WHERE year_id = %s AND show_type = 'ws250'", (year,)
+        ).fetchone()["id"]
         opened = False
         for admin, requested_open in actions:
             login(1 if admin else 2)
             response = client.post(
-                f"/admin/world-stage-250/{event_id}",
+                f"/admin/ws250/{year}",
                 data={
                     "action": "open" if requested_open else "close",
                 },
@@ -480,11 +498,11 @@ def test_management_controls_voting_and_requires_admin_access(client, db, login)
                 "voting_open": opened,
                 "metadata": {"points": sorted(points, reverse=True)},
             }
-            assert client.get(f"/world-stage-250/{event_id}").status_code == (
+            assert client.get(f"/ws250/{year}").status_code == (
                 200 if opened else 400
             )
         client.delete_cookie("session")
-        assert client.get(f"/world-stage-250/{event_id}").status_code == 403
+        assert client.get(f"/ws250/{year}").status_code == 403
         db.execute("DELETE FROM show WHERE id = %s", (event_id,))
         db.commit()
 
@@ -636,6 +654,7 @@ def test_hidden_shows_stay_out_of_year_navigation(client, db):
 
 def test_result_routes_require_closed_voting_or_early_results_permission(client, db, login):
     event_id, _ = _event(db)
+    year = _year(db, event_id)
     role = "ws250-results-test"
     db.execute("INSERT INTO account_role (name) VALUES (%s)", (role,))
     db.execute("UPDATE account SET role = %s WHERE id = 2", (role,))
@@ -669,7 +688,7 @@ def test_result_routes_require_closed_voting_or_early_results_permission(client,
             403 if voting_open and not (authenticated and early_results) else 200
         )
         for page in ("results", "detailed"):
-            response = client.get(f"/world-stage-250/{event_id + missing_offset}/{page}")
+            response = client.get(f"/ws250/{year + missing_offset}/{page}")
             assert response.status_code == expected
 
     try:

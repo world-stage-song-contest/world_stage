@@ -8,7 +8,7 @@ from ..utils import UserPermissions, get_countries, render_template, require_use
 from ..utils.voting import parse_ballot_form
 from ..utils.world_stage_250 import get_event_results
 
-bp = Blueprint("world_stage_250", __name__, url_prefix="/world-stage-250")
+bp = Blueprint("world_stage_250", __name__, url_prefix="/ws250")
 
 _ELIGIBLE_ENTRIES: LiteralString = """
     FROM song
@@ -35,14 +35,17 @@ _ELIGIBLE_ENTRIES: LiteralString = """
     WHERE year.status = 'closed' AND song.main_participant
       AND NOT COALESCE(status.is_placeholder, false)
       AND data.title IS NOT NULL AND data.artist_credit_set_id IS NOT NULL
+      AND (%s OR song.year_id >= 0)
 """
 
 
 @dataclass
 class Event:
     id: int
+    year: int
     name: str
     voting_open: bool
+    allow_specials: bool
     point_system: dict
 
     @property
@@ -50,34 +53,37 @@ class Event:
         return sorted(self.point_system["metadata"].get("points", []), reverse=True)
 
 
-def _event(cursor, event_id: int, *, lock: bool = False) -> Event | None:
+def _event(cursor, year: int, *, lock: bool = False) -> Event | None:
     query: LiteralString = """
-        SELECT event.id, event.show_name AS name,
+        SELECT event.id, event.year_id, event.show_name AS name,
+               COALESCE((event.metadata->>'allow_specials')::boolean, true) AS allow_specials,
                COALESCE(event.voting_opens <= CURRENT_TIMESTAMP AND
                    (event.voting_closes IS NULL OR event.voting_closes >= CURRENT_TIMESTAMP),
                    false) AS voting_open, system.id AS point_system_id,
                system.kind, system.metadata
         FROM show AS event
         JOIN point_system AS system ON system.id = event.point_system_id
-        WHERE event.id = %s AND event.show_type = 'ws250'
+        WHERE event.year_id = %s AND event.show_type = 'ws250'
     """
     if lock:
         query += " FOR UPDATE OF event"
-    cursor.execute(query, (event_id,))
+    cursor.execute(query, (year,))
     row = cursor.fetchone()
     if row is None:
         return None
     return Event(
         id=row["id"],
+        year=row["year_id"],
         name=row["name"],
         voting_open=row["voting_open"],
+        allow_specials=row["allow_specials"],
         point_system={
             "id": row["point_system_id"], "kind": row["kind"], "metadata": row["metadata"]
         },
     )
 
 
-def _songs(cursor, *, year=None, country=None, song_ids=None) -> list[dict]:
+def _songs(cursor, event: Event, *, year=None, country=None, song_ids=None) -> list[dict]:
     cursor.execute(
         """
         SELECT song.id, data.title, artist_credit_name(data.artist_credit_set_id) AS artist,
@@ -89,7 +95,7 @@ def _songs(cursor, *, year=None, country=None, song_ids=None) -> list[dict]:
           AND (%s::bigint[] IS NULL OR song.id = ANY(%s::bigint[]))
         ORDER BY (song.year_id < 0), song.year_id DESC, country.name, song.entry_number, song.id
         """,
-        (year, year, country, country, song_ids, song_ids),
+        (event.allow_specials, year, year, country, country, song_ids, song_ids),
     )
     return cursor.fetchall()
 
@@ -99,8 +105,8 @@ def index():
     return redirect(url_for("year.index", _anchor="world-stage-250"))
 
 
-def _results_page(event_id: int, permissions: UserPermissions, template: str):
-    event = _event(get_db().cursor(), event_id)
+def _results_page(year: int, permissions: UserPermissions, template: str):
+    event = _event(get_db().cursor(), year)
     if event is None:
         return render_template("error.html", error="Event not found"), 404
     if event.voting_open and not permissions.can_view_early_results:
@@ -108,50 +114,50 @@ def _results_page(event_id: int, permissions: UserPermissions, template: str):
             "error.html", error="Results are not available while voting is open"
         ), 403
     result = get_event_results(
-        event_id, include_ballots=template == "world_stage_250/detailed.html"
+        event.id, include_ballots=template == "world_stage_250/detailed.html"
     )
     if result is None:
         return render_template("error.html", error="Event not found"), 404
     return render_template(template, **result)
 
 
-@bp.get("/<int:event_id>/results")
+@bp.get("/<int:year>/results")
 @with_permissions
-def results(event_id: int, permissions: UserPermissions):
-    return _results_page(event_id, permissions, "world_stage_250/summary.html")
+def results(year: int, permissions: UserPermissions):
+    return _results_page(year, permissions, "world_stage_250/summary.html")
 
 
-@bp.get("/<int:event_id>/detailed")
+@bp.get("/<int:year>/detailed")
 @with_permissions
-def detailed_results(event_id: int, permissions: UserPermissions):
-    return _results_page(event_id, permissions, "world_stage_250/detailed.html")
+def detailed_results(year: int, permissions: UserPermissions):
+    return _results_page(year, permissions, "world_stage_250/detailed.html")
 
 
-@bp.get("/<int:event_id>/songs")
+@bp.get("/<int:year>/songs")
 @require_user(message="Please log in to vote")
-def songs(event_id: int, user: tuple[int, str]):
+def songs(year: int, user: tuple[int, str]):
     cursor = get_db().cursor()
-    event = _event(cursor, event_id)
+    event = _event(cursor, year)
     if event is None:
         return {"error": "Event not found"}, 404
     if not event.voting_open:
         return {"error": "Voting is closed"}, 400
-    year = request.args.get("year")
+    song_year = request.args.get("year")
     try:
-        year = int(year) if year else None
-        if year is not None and not -(2**63) <= year < 2**63:
+        song_year = int(song_year) if song_year else None
+        if song_year is not None and not -(2**63) <= song_year < 2**63:
             raise ValueError
     except ValueError:
         return {"error": "Invalid year"}, 400
-    return {"songs": _songs(cursor, year=year, country=request.args.get("country") or None)}
+    return {"songs": _songs(cursor, event, year=song_year, country=request.args.get("country") or None)}
 
 
-@bp.route("/<int:event_id>", methods=["GET", "POST"])
+@bp.route("/<int:year>", methods=["GET", "POST"])
 @require_user(message="Please log in to vote")
-def vote(event_id: int, user: tuple[int, str]):
+def vote(year: int, user: tuple[int, str]):
     db = get_db()
     cursor = db.cursor()
-    event = _event(cursor, event_id, lock=request.method == "POST")
+    event = _event(cursor, year, lock=request.method == "POST")
     if event is None:
         return render_template("error.html", error="Event not found"), 404
     if not event.voting_open:
@@ -164,7 +170,7 @@ def vote(event_id: int, user: tuple[int, str]):
         SELECT id, nickname, country_id FROM vote_set
         WHERE show_id = %s AND voter_id = %s AND result_mode = 'official'
         """,
-        (event_id, voter_id),
+        (event.id, voter_id),
     )
     ballot = cursor.fetchone()
     nickname = ballot["nickname"] if ballot else ""
@@ -180,11 +186,14 @@ def vote(event_id: int, user: tuple[int, str]):
             errors.append("Display Name must be at most 64 characters.")
         if country_id not in {country.cc for country in countries}:
             errors.append("Select a country to vote under.")
-        cursor.execute("SELECT song.id " + _ELIGIBLE_ENTRIES)
+        cursor.execute("SELECT song.id " + _ELIGIBLE_ENTRIES, (event.allow_specials,))
         eligible_ids = {row["id"] for row in cursor.fetchall()}
         votes, vote_errors = parse_ballot_form(request.form, event, eligible_ids)
         errors.extend(
-            "Choose songs from closed years and specials."
+            (
+                "Choose songs from closed years and specials."
+                if event.allow_specials else "Choose songs from closed years."
+            )
             if message == "Votes must reference songs in this show." else message
             for message in vote_errors
         )
@@ -199,7 +208,7 @@ def vote(event_id: int, user: tuple[int, str]):
                     ip_address = EXCLUDED.ip_address
                 RETURNING id
                 """,
-                (event_id, voter_id, nickname or None, country_id, request.remote_addr),
+                (event.id, voter_id, nickname or None, country_id, request.remote_addr),
             )
             ballot_id = fetchone(cursor)["id"]
             cursor.execute(
@@ -239,7 +248,7 @@ def vote(event_id: int, user: tuple[int, str]):
             if song_id in eligible_ids:
                 selected_scores[song_id] = request.form.get(key, "")
     selected_by_id = {
-        song["id"]: song for song in _songs(cursor, song_ids=list(selected_scores))
+        song["id"]: song for song in _songs(cursor, event, song_ids=list(selected_scores))
     }
     selected_songs = [
         {**selected_by_id[song_id], "score": score}
@@ -251,7 +260,8 @@ def vote(event_id: int, user: tuple[int, str]):
         SELECT DISTINCT song.year_id AS year,
                COALESCE(year.special_name, year.id::text) AS year_name,
                song.country_id, country.name AS country_name
-        """ + _ELIGIBLE_ENTRIES
+        """ + _ELIGIBLE_ENTRIES,
+        (event.allow_specials,),
     )
     catalog = cursor.fetchall()
     years = {row["year"]: row["year_name"] for row in catalog}
@@ -261,7 +271,7 @@ def vote(event_id: int, user: tuple[int, str]):
         country_years.setdefault(row["country_id"], []).append(row["year"])
     cursor.execute(
         "SELECT COUNT(*) AS count FROM vote_set WHERE show_id = %s AND result_mode = 'official'",
-        (event_id,),
+        (event.id,),
     )
     return render_template(
         "world_stage_250/vote.html",
@@ -276,13 +286,13 @@ def vote(event_id: int, user: tuple[int, str]):
         point_system=event.point_system,
         selected_songs=selected_songs,
         song_years=[
-            {"id": year, "name": years[year]}
-            for year in sorted(years, key=lambda value: (value < 0, -value))
+            {"id": song_year, "name": years[song_year]}
+            for song_year in sorted(years, key=lambda value: (value < 0, -value))
         ],
         song_countries=[
             {"id": code, "name": name, "years": country_years[code]}
             for code, name in sorted(song_countries.items(), key=lambda pair: pair[1])
         ],
-        songs_url=url_for("world_stage_250.songs", event_id=event_id),
+        songs_url=url_for("world_stage_250.songs", year=year),
         errors=errors,
     ), 400 if errors else 200

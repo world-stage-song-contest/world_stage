@@ -4,13 +4,13 @@
     <a class="nav-item" href="{{ url_for('world_stage_250.index') }}">World Stage 250</a>
     <span class="nav-separator"></span>
     {% if current != 'summary' %}
-    <a class="nav-item" href="{{ url_for('world_stage_250.results', event_id=event.id) }}">Results Summary</a>
+    <a class="nav-item" href="{{ url_for('world_stage_250.results', year=event.year_id) }}">Results Summary</a>
     {% endif %}
     {% if current != 'detailed' %}
-    <a class="nav-item" href="{{ url_for('world_stage_250.detailed_results', event_id=event.id) }}">Detailed Results</a>
+    <a class="nav-item" href="{{ url_for('world_stage_250.detailed_results', year=event.year_id) }}">Detailed Results</a>
     {% endif %}
     {% if event.voting_open %}
-    <a class="nav-item" href="{{ url_for('world_stage_250.vote', event_id=event.id) }}">Vote</a>
+    <a class="nav-item" href="{{ url_for('world_stage_250.vote', year=event.year_id) }}">Vote</a>
     {% endif %}
 {%- endmacro %}
 
