@@ -31,6 +31,8 @@ from ...utils.voting import validate_pool_settings
 from .common import _resolve_special, bp
 
 NF_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+# Show codes join the special short name to other parts with "-".
+SPECIAL_SHORT_NAME_RE = re.compile(r"^[a-z][a-z0-9]*$")
 
 
 def _show_creation_context(
@@ -417,6 +419,54 @@ def manage_index():
     return render_template(
         "admin/manage_index.html", years=regular_years, specials=specials
     )
+
+
+def _create_year_from_form(cursor) -> str:
+    if request.form.get("kind") == "special":
+        name = request.form.get("special_name", "").strip()
+        short_name = request.form.get("special_short_name", "").strip().lower()
+        if not name or len(name) > 128:
+            raise ValueError("Enter a name with 1 to 128 characters.")
+        if not SPECIAL_SHORT_NAME_RE.fullmatch(short_name) or len(short_name) > 20:
+            raise ValueError(
+                "Enter a short name with 1 to 20 lowercase letters and digits. "
+                "It must start with a letter."
+            )
+        cursor.execute("SELECT 1 FROM year WHERE special_short_name = %s", (short_name,))
+        if cursor.fetchone():
+            raise ValueError(f"Special '{short_name}' already exists.")
+        cursor.execute(
+            """INSERT INTO year (id, status, special_name, special_short_name)
+               SELECT LEAST(COALESCE(MIN(id), 0), 0) - 1, 'open', %s, %s FROM year""",
+            (name, short_name),
+        )
+        return url_for("admin.manage_special", short_name=short_name)
+
+    year = request.form.get("year", type=int)
+    if year is None or not 1 <= year <= 9999:
+        raise ValueError("Enter a year between 1 and 9999.")
+    cursor.execute("SELECT 1 FROM year WHERE id = %s", (year,))
+    if cursor.fetchone():
+        raise ValueError(f"Year {year} already exists.")
+    cursor.execute("INSERT INTO year (id, status) VALUES (%s, 'open')", (year,))
+    return url_for("admin.manage", year=year)
+
+
+@bp.route("/manage/create", methods=["GET", "POST"])
+def create_year():
+    if request.method == "GET":
+        return render_template("admin/create_year.html", form={})
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        location = _create_year_from_form(cursor)
+        db.commit()
+    except (ValueError, psycopg.Error) as exc:
+        db.rollback()
+        return render_template(
+            "admin/create_year.html", error=str(exc), form=request.form
+        ), 400
+    return redirect(location)
 
 
 def _render_manage(year_id: int, year_data: dict):

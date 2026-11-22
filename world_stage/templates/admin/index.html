@@ -13,6 +13,11 @@
         <img src="{{ static('images/submit.png') }}" alt="Submit Icon">
         <p>Manage years</p>
     </a>
+    <a href="{{ url_for('admin.create_year') }}" class="card">
+        <h3>Create Year</h3>
+        <img src="{{ static('images/years.png') }}" alt="Years Icon">
+        <p>Add a new year or special</p>
+    </a>
     <a href="{{ url_for('admin.world_stage_250_index') }}" class="card">
         <h3>World Stage 250</h3>
         <img src="{{ static('images/top-three.png') }}" alt="Top Three Icon">
