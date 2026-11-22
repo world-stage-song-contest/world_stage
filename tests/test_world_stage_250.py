@@ -261,7 +261,7 @@ def test_ballots_replace_ranked_and_pool_votes_without_changing_other_ballots(
                 {f"song-{song_id}": score for song_id, score in zip(order, pool, strict=True)}
             )
         year = _year(db, event_id)
-        assert client.post(f"/ws250/{year}", data=form).status_code == 200
+        assert client.post(f"/ws250/{year}", data=form).status_code == 303
         expected[event_id, voter] = {
             "nickname": nickname or None,
             "country": country,
@@ -355,7 +355,7 @@ def test_invalid_and_closed_ballots_preserve_saved_votes(client, db, login, cata
         **{f"pts-{score}": song for score, song in zip([12, 10, 8], eligible[:3], strict=True)},
     }
     url = f"/ws250/{_year(db, event_id)}"
-    assert client.post(url, data=baseline).status_code == 200
+    assert client.post(url, data=baseline).status_code == 303
     before = _saved_ballots(db)
 
     @settings(max_examples=25, deadline=None)
@@ -421,7 +421,7 @@ def test_history_uses_event_year_and_song_year_without_publishing_open_votes(
             f"/ws250/{_year(db, event_id)}",
             data={"country": "ES", **{f"pts-{score}": song for song, score in scores.items()}},
         )
-        assert response.status_code == 200
+        assert response.status_code == 303
         _set_voting(db, event_id, opened)
         db.commit()
         client.delete_cookie("session")

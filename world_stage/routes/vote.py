@@ -2,7 +2,7 @@ import datetime
 from collections import defaultdict
 from typing import Any
 
-from flask import Blueprint, make_response, redirect, request, url_for
+from flask import Blueprint, redirect, request, url_for
 
 from ..db import fetchone, get_db
 from ..utils import (
@@ -20,7 +20,7 @@ from ..utils import (
     require_user,
 )
 from ..utils.show_metadata import get_show_poster
-from ..utils.voting import parse_ballot_form
+from ..utils.voting import flash_saved, parse_ballot_form
 
 bp = Blueprint("vote", __name__, url_prefix="/vote")
 
@@ -479,9 +479,8 @@ def vote_post(show: str, user: tuple[int, str]):
             username, nickname or None, country_id, show_data.id, show_data.point_system_id, votes
         )
         if res:
-            resp = make_response(
-                render_template("vote/success.html", action=action, what="vote", what_act="voting")
-            )
+            flash_saved("vote", "voting", action == "updated")
+            resp = redirect(url_for("vote.vote", show=show), code=303)
             resp.set_cookie("username", username, max_age=datetime.timedelta(days=30))
             return resp
         else:
@@ -705,7 +704,5 @@ def predict_post(show: str, user: tuple[int, str]):
 
     db.commit()
 
-    action = "updated" if was_update else "submitted"
-    return render_template(
-        "vote/success.html", action=action, what="prediction", what_act="predicting"
-    )
+    flash_saved("prediction", "predicting", was_update)
+    return redirect(url_for("vote.predict", show=show), code=303)

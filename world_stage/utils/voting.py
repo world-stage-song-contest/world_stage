@@ -1,5 +1,8 @@
 from dataclasses import dataclass
 
+from flask import flash
+from markupsafe import Markup
+
 from ..db import fetchone, get_db
 
 
@@ -194,3 +197,12 @@ def result_points(show) -> list[int]:
         (show.id,),
     )
     return [row["score"] for row in cursor.fetchall()]
+
+
+def flash_saved(what: str, activity: str, updated: bool) -> None:
+    action = "edited" if updated else "recorded"
+    flash(
+        Markup("Thank you for {}! Your {} has been successfully <u>{}</u>.").format(
+            activity, what, action
+        )
+    )

@@ -23,165 +23,49 @@
 
 <div class="banner long-text">
     Drag songs into the order you think they will finish — 1st at the top, last at the bottom.
+    Songs in the grey area are not ranked yet. Drag each one above or below it to rank it.
     You can submit or update your prediction at any time while voting is open.
 </div>
+
+{% macro prediction_card(song, position) %}
+<div class="predictions-item" draggable="true" data-song-id="{{ song.id }}">
+    <span class="drag-handle" aria-hidden="true">⠿</span>
+    <span class="position-label">{{ position or '—' }}</span>
+    <input type="hidden" name="{{ song.id }}" value="{{ position or '' }}" class="position-input"
+           {% if not position %}disabled{% endif %}>
+    <div class="song-details">
+        {{ flag(song.country.cc, 42, song.country.name, variant=song.country.flag_variant) }}
+        <div class="song-text">
+            <span class="song-title">{{ song.title }}</span>
+            <span class="song-meta">{{ song.artist }} · {{ song.country.name }}</span>
+        </div>
+    </div>
+</div>
+{% endmacro %}
 
 <form method="POST" id="predict-form">
     <fieldset class="predictions" id="sortable-list" data-dtf="{{ dtf }}" data-sc="{{ sc }}">
         <legend>Your predicted ranking</legend>
+        {% if has_existing %}
         {% for song in songs %}
-        <div class="predictions-item" draggable="true" data-song-id="{{ song.id }}">
-            <span class="drag-handle" aria-hidden="true">⠿</span>
-            <span class="position-label">{{ loop.index }}</span>
-            <input type="hidden" name="{{ song.id }}" value="{{ loop.index }}" class="position-input">
-            <div class="song-details">
-                {{ flag(song.country.cc, 42, song.country.name, variant=song.country.flag_variant) }}
-                <div class="song-text">
-                    <span class="song-title">{{ song.title }}</span>
-                    <span class="song-meta">{{ song.artist }} · {{ song.country.name }}</span>
-                </div>
-            </div>
-        </div>
+        {{ prediction_card(song, loop.index) }}
         {% endfor %}
+        {% else %}
+        <div class="predictions-inactive" id="inactive-area">
+            {% for song in songs %}
+            {{ prediction_card(song, none) }}
+            {% endfor %}
+        </div>
+        {% endif %}
     </fieldset>
 
     <div class="submit-row">
-        <button type="submit" class="big">
+        <button type="submit" class="big" id="predict-submit">
             {{ "Update Prediction" if has_existing else "Submit Prediction" }}
         </button>
     </div>
 </form>
 
-<script>
-(function () {
-    const list = document.getElementById('sortable-list');
-    let dragSrc = null;
-
-    list.addEventListener('dragstart', function (e) {
-        dragSrc = e.target.closest('.predictions-item');
-        dragSrc.classList.add('dragging');
-        e.dataTransfer.effectAllowed = 'move';
-    });
-
-    list.addEventListener('dragend', function () {
-        if (dragSrc) dragSrc.classList.remove('dragging');
-        document.querySelectorAll('.predictions-item').forEach(function (el) {
-            el.classList.remove('drag-over');
-        });
-        dragSrc = null;
-        updatePositions();
-    });
-
-    list.addEventListener('dragover', function (e) {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-        const target = e.target.closest('.predictions-item');
-        if (!target || target === dragSrc) return;
-
-        const rect = target.getBoundingClientRect();
-        const insertBefore = e.clientY < rect.top + rect.height / 2;
-        if (insertBefore) {
-            list.insertBefore(dragSrc, target);
-        } else {
-            list.insertBefore(dragSrc, target.nextElementSibling);
-        }
-    });
-
-    list.addEventListener('dragenter', function (e) {
-        const target = e.target.closest('.predictions-item');
-        if (target && target !== dragSrc) {
-            target.classList.add('drag-over');
-        }
-    });
-
-    list.addEventListener('dragleave', function (e) {
-        const target = e.target.closest('.predictions-item');
-        if (target) target.classList.remove('drag-over');
-    });
-
-    // Touch support: rudimentary touch-drag via long-press simulation
-    let touchItem = null;
-    let touchClone = null;
-    let touchOffsetY = 0;
-
-    list.addEventListener('touchstart', function (e) {
-        // Only start a drag when the touch begins on the drag handle,
-        // so the rest of the card stays scrollable on mobile.
-        if (!e.target.closest('.drag-handle')) return;
-        touchItem = e.target.closest('.predictions-item');
-        if (!touchItem) return;
-        const touch = e.touches[0];
-        const rect = touchItem.getBoundingClientRect();
-        touchOffsetY = touch.clientY - rect.top;
-
-        touchClone = touchItem.cloneNode(true);
-        touchClone.classList.add('touch-clone');
-        touchClone.style.width = rect.width + 'px';
-        touchClone.style.top = touch.clientY - touchOffsetY + 'px';
-        document.body.appendChild(touchClone);
-        touchItem.classList.add('dragging');
-    }, { passive: true });
-
-    list.addEventListener('touchmove', function (e) {
-        if (!touchItem || !touchClone) return;
-        e.preventDefault();
-        const touch = e.touches[0];
-        touchClone.style.top = touch.clientY - touchOffsetY + 'px';
-
-        const items = Array.from(list.querySelectorAll('.predictions-item:not(.dragging)'));
-        for (const item of items) {
-            const rect = item.getBoundingClientRect();
-            if (touch.clientY < rect.top + rect.height / 2) {
-                list.insertBefore(touchItem, item);
-                return;
-            }
-        }
-        // If past all items, append to end
-        const last = items[items.length - 1];
-        if (last) list.insertBefore(touchItem, last.nextElementSibling);
-    }, { passive: false });
-
-    list.addEventListener('touchend', function () {
-        if (touchItem) touchItem.classList.remove('dragging');
-        if (touchClone) touchClone.remove();
-        touchItem = null;
-        touchClone = null;
-        updatePositions();
-    }, { passive: true });
-
-    const POS_CLASSES = ['pred-first', 'pred-second', 'pred-third',
-                         'pred-direct-to-final', 'pred-second-chance', 'pred-last'];
-    const dtf = parseInt(list.dataset.dtf || '0', 10);
-    const sc = parseInt(list.dataset.sc || '0', 10);
-    const isFinal = (dtf + sc) <= 0;
-
-    function classForPosition(pos, total) {
-        if (pos === 1) return 'pred-first';
-        if (pos === 2) return 'pred-second';
-        if (pos === 3) return 'pred-third';
-        if (pos === total) return 'pred-last';
-        if (!isFinal) {
-            if (pos <= dtf) return 'pred-direct-to-final';
-            if (pos <= dtf + sc) return 'pred-second-chance';
-        }
-        return null;
-    }
-
-    function updatePositions() {
-        const items = list.querySelectorAll('.predictions-item');
-        const total = items.length;
-        items.forEach(function (item, idx) {
-            const pos = idx + 1;
-            item.querySelector('.position-label').textContent = pos;
-            item.querySelector('.position-input').value = pos;
-            POS_CLASSES.forEach(function (c) { item.classList.remove(c); });
-            const cls = classForPosition(pos, total);
-            if (cls) item.classList.add(cls);
-        });
-    }
-
-    updatePositions();
-}());
-</script>
+<script src="{{ static('js/predict.js') }}"></script>
 
 {% endblock %}

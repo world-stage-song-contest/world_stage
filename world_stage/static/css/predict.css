@@ -42,9 +42,18 @@
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
 }
 
-.predictions-item.drag-over {
-    border-color: var(--accent);
-    background: var(--surface-hover);
+.predictions-inactive {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px;
+    border: 2px dashed var(--border-ui);
+    border-radius: 8px;
+    background: var(--surface-alt);
+}
+
+.predictions-inactive .predictions-item {
+    opacity: 0.6;
 }
 
 /* Touch clone that follows the finger */

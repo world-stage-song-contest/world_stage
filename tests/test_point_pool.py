@@ -108,7 +108,7 @@ def test_pool_web_ballots_replace_all_allocations_including_ties_and_empty_ballo
         form = {"nickname": "", "country": "US"}
         form.update({f"song-{song}": score for song, score in zip(songs[1:], scores, strict=True)})
         for path, mode in (("/vote/2025-f", "official"), ("/revote/2025/f/vote", "revote")):
-            assert client.post(path, data=form).status_code == 200
+            assert client.post(path, data=form).status_code == 303
             assert _stored(db, show_id, mode) == expected
             assert client.get(path).status_code == 200
             results = {

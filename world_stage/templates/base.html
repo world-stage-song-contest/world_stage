@@ -93,6 +93,9 @@
             </nav>
         </header>
         <main id="page-content">
+            {% for message in get_flashed_messages() %}
+                <p class="success">{{ message }}</p>
+            {% endfor %}
             {% block content %}
             {% endblock %}
         </main>

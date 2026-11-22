@@ -245,6 +245,7 @@ def create_app(config: dict | None = None) -> Flask:
     app = Flask(__name__, instance_relative_config=True, static_folder=None)
     app.config.from_mapping(
         SECRET_KEY="dev",
+        SESSION_COOKIE_NAME="flask_session",
         DATABASE=os.path.join(app.instance_path, "songs.db"),
         LOCAL_ASSETS=_environment_boolean("LOCAL_ASSETS"),
         MESSAGING_TIMEZONE="Europe/London",

@@ -5,7 +5,7 @@ from flask import Blueprint, redirect, request, url_for
 
 from ..db import fetchone, get_db
 from ..utils import UserPermissions, get_countries, render_template, require_user, with_permissions
-from ..utils.voting import parse_ballot_form
+from ..utils.voting import flash_saved, parse_ballot_form
 from ..utils.world_stage_250 import get_event_results
 
 bp = Blueprint("world_stage_250", __name__, url_prefix="/ws250")
@@ -239,10 +239,8 @@ def vote(year: int, user: tuple[int, str]):
                 [(ballot_id, song_id, score) for score, song_id in votes],
             )
             db.commit()
-            return render_template(
-                "vote/success.html", action="updated" if ballot else "added",
-                what="vote", what_act="voting",
-            )
+            flash_saved("vote", "voting", ballot is not None)
+            return redirect(url_for("world_stage_250.vote", year=year), code=303)
         votes = [(score, song_id) for score, song_id in votes if song_id in eligible_ids]
     elif ballot:
         cursor.execute(

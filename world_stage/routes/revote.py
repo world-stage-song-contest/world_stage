@@ -4,7 +4,7 @@ from collections import defaultdict
 from decimal import Decimal
 from typing import Any
 
-from flask import Blueprint, make_response, request, url_for
+from flask import Blueprint, redirect, request, url_for
 
 from ..db import fetchone, get_db
 from ..utils import (
@@ -20,7 +20,7 @@ from ..utils import (
 )
 from ..utils.show_metadata import get_show_poster
 from ..utils.types import VoteData
-from ..utils.voting import parse_ballot_form, pool_max_score, result_points
+from ..utils.voting import flash_saved, parse_ballot_form, pool_max_score, result_points
 
 bp = Blueprint("revote", __name__, url_prefix="/revote")
 
@@ -762,9 +762,8 @@ def vote_post(year: str, show: str, user: tuple[int, str]):
 
     if not errors:
         action = _save_revote(voter_id, show_data.id, nickname, country_id, votes)
-        return make_response(
-            render_template("vote/success.html", action=action, what="revote", what_act="revoting")
-        )
+        flash_saved("revote", "revoting", action == "updated")
+        return redirect(url_for("revote.vote", year=year, show=show), code=303)
 
     selected: dict[int, dict[str, Any]] = defaultdict(dict)
     for point, song_id in votes:
