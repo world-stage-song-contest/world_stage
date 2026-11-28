@@ -201,7 +201,16 @@
                 {% else %}—{% endif %}
             </td>
             <td>{{ entry.song_artist or '—' }}</td>
-            <td>{{ entry.song_title or '—' }}</td>
+            <td>
+                {% if entry.current_country_id %}
+                    {% if entry.current_special_short_name %}
+                    {% set song_url = url_for('country.special_details', code=entry.current_country_id|lower, special_short_name=entry.current_special_short_name, entry_number=entry.current_entry_number) %}
+                    {% else %}
+                    {% set song_url = url_for('country.details', code=entry.current_country_id|lower, year=entry.current_year_id, entry_number=entry.current_entry_number) %}
+                    {% endif %}
+                    <a href="{{ song_url }}">{{ entry.song_title or '—' }}</a>
+                {% else %}{{ entry.song_title or '—' }}{% endif %}
+            </td>
             <td class="changed-fields change-details">
                 {% for detail in entry.change_details %}<div>{{ detail }}</div>{% else %}—{% endfor %}
             </td>

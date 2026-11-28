@@ -582,12 +582,18 @@ def _execute_unfiltered_changes_query(
                country.name AS country_name,
                year.special_name AS song_special_name,
                year.special_short_name AS song_special_short_name,
+               song.country_id AS current_country_id,
+               song.year_id AS current_year_id,
+               song.entry_number AS current_entry_number,
+               song_year.special_short_name AS current_special_short_name,
                paging.has_older
         FROM page_changes AS page
         CROSS JOIN paging
         LEFT JOIN account ON account.id = page.changed_by
         LEFT JOIN country ON country.id = page.song_country_id
         LEFT JOIN year ON year.id = page.song_year_id
+        LEFT JOIN song ON song.id = page.song_id
+        LEFT JOIN year AS song_year ON song_year.id = song.year_id
         ORDER BY page.changed_at DESC, page.id DESC, page.source_order DESC
         """,
         (
@@ -748,12 +754,18 @@ def changes():
                c.name AS country_name,
                y.special_name AS song_special_name,
                y.special_short_name AS song_special_short_name,
+               s.country_id AS current_country_id,
+               s.year_id AS current_year_id,
+               s.entry_number AS current_entry_number,
+               sy.special_short_name AS current_special_short_name,
                paging.has_older
         FROM page_changes AS page
         CROSS JOIN paging
         LEFT JOIN account a ON a.id = page.changed_by
         LEFT JOIN country c ON c.id = page.song_country_id
         LEFT JOIN year y ON y.id = page.song_year_id
+        LEFT JOIN song s ON s.id = page.song_id
+        LEFT JOIN year sy ON sy.id = s.year_id
         ORDER BY page.changed_at DESC, page.id DESC, page.source_order DESC
             """,
             (
