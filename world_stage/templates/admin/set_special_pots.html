@@ -1,0 +1,67 @@
+{% extends "admin/base.html" %}
+{% block title %}Manage shows: {{ special.special_name }}{% endblock %}
+{% block admin_navigation %}
+    <a class="nav-item" href="{{ url_for('admin.manage_index') }}">Manage</a>
+    <span class="nav-separator"></span>
+    <a class="nav-item" href="{{ url_for('admin.manage_special', short_name=special.special_short_name) }}">{{ special.special_name }}</a>
+    <span class="nav-separator"></span>
+    <a class="nav-item" href="{{ url_for('admin.set_special_pots', short_name=special.special_short_name) }}">Pots</a>
+{% endblock %}
+{% block headercontents %}
+    <link rel="stylesheet" href="{{ static('css/forms.css') }}">
+{% endblock %}
+{% block content %}
+
+<style>
+    #set-pots .grid {
+        grid-template-columns: auto 1fr auto auto auto;
+        align-items: center;
+        column-gap: 0.75em;
+    }
+    #set-pots .grid .col-header {
+        font-weight: bold;
+        text-align: center;
+    }
+    #set-pots input[type="number"] {
+        width: 5em;
+    }
+    #set-pots input[type="text"] {
+        width: 12em;
+    }
+    #set-pots .field-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+</style>
+
+<form id="set-pots" method="POST">
+    <fieldset class="grid">
+        <span></span>
+        <span></span>
+        <span class="col-header">Pot</span>
+        <span class="col-header">Genre</span>
+        <span class="col-header">Subgenre</span>
+    {% for entry in entries %}
+        <span>{{ entry.name }}</span>
+        <span>{{ entry.title }}</span>
+        <label class="field-label" for="pot_{{ entry.id }}">Pot for {{ entry.title }}</label>
+        <input type="number" name="pot_{{ entry.id }}" id="pot_{{ entry.id }}"
+                value="{{ entry.pot if entry.pot is not none else 0 }}" min="0">
+        <label class="field-label" for="genre_{{ entry.id }}">Genre for {{ entry.title }}</label>
+        <input type="text" name="genre_{{ entry.id }}" id="genre_{{ entry.id }}"
+                value="{{ entry.genre|join(', ') if entry.genre else '' }}"
+                placeholder="1, 2">
+        <label class="field-label" for="subgenre_{{ entry.id }}">Subgenre for {{ entry.title }}</label>
+        <input type="number" name="subgenre_{{ entry.id }}" id="subgenre_{{ entry.id }}"
+                value="{{ entry.subgenre if entry.subgenre is not none else 0 }}" min="0">
+    {% endfor %}
+    </fieldset>
+    <div>
+        <button type="submit">Save</button>
+    </div>
+</form>
+
+{% endblock %}

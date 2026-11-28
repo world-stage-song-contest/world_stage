@@ -1,8 +1,9 @@
 from collections import Counter
 from itertools import pairwise
+from math import ceil
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 from world_stage.utils.draw import draw_running_order, draw_semifinals
@@ -61,13 +62,14 @@ def test_draw_preserves_entries_capacity_and_balances_each_pot(sizes, seed):
 
 @settings(max_examples=50, deadline=None)
 @given(
-    duplicate_count=st.integers(min_value=1, max_value=len(SHOWS)),
+    duplicate_count=st.integers(min_value=1, max_value=2 * len(SHOWS)),
     seed=st.integers(),
     shared_field=st.sampled_from(["submitter", "cc"]),
 )
 def test_draw_separates_entries_that_share_a_submitter_or_country(
     duplicate_count, seed, shared_field
 ):
+    assume(shared_field == "cc" or duplicate_count <= len(SHOWS))
     pots = _make_pots([len(SHOWS)] * duplicate_count)
     for entries in pots.values():
         entries[0][shared_field] = "shared"
@@ -82,7 +84,7 @@ def test_draw_separates_entries_that_share_a_submitter_or_country(
     shared_counts = [
         sum(entry[shared_field] == "shared" for entry in assignments[show]) for show in SHOWS
     ]
-    assert max(shared_counts) <= 1
+    assert max(shared_counts) <= ceil(duplicate_count / len(SHOWS))
     assert sum(shared_counts) == duplicate_count
 
 

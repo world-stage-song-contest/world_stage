@@ -24,7 +24,7 @@
 
 <p class="error hidden"></p>
 
-<div id="shows"{% if single_pot %} class="with-titles"{% endif %}>
+<div id="shows"{% if show_titles %} class="with-titles"{% endif %}>
 {% for show, num, lim in zip(shows, songs, limits) %}
     <div class="show {% if loop.index == 1 %}active1{% endif %}"
          data-name="{{ show.short_name }}"
@@ -47,7 +47,7 @@
                 <div class="running-order value">{{ loop.index }}</div>
                 <div class="flag-container value">{{ flag(entry.cc, 24, entry.name) }}</div>
                 <div class="country-name value">{{ entry.name }}</div>
-                {% if single_pot %}
+                {% if show_titles %}
                 <div class="song-title value">{{ entry.title }}</div>
                 {% endif %}
             </div>
@@ -57,7 +57,7 @@
 {% endfor %}
 </div>
 
-<div id="pots"{% if single_pot %} class="single with-titles"{% endif %}>
+<div id="pots" class="{% if single_pot %}single{% endif %}{% if show_titles %} with-titles{% endif %}">
 {% for pot, entries in pots.items() %}
     <div data-index="{{ loop.index }}"
          class="pot {% if single_pot %}pot-wide {% endif %}{% if loop.index == 1 %}active1{% endif %}">
@@ -74,7 +74,7 @@
                  data-show="{{ entry_show_by_song.get(entry.song_id, '') }}">
                 <div class="flag-container">{{ flag(entry.cc, 24, entry.name) }}</div>
                 <div class="country-name">{{ entry.name }}</div>
-                {% if single_pot %}
+                {% if show_titles %}
                 <div class="song-title">{{ entry.title }}</div>
                 {% endif %}
             </div>

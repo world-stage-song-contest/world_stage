@@ -22,20 +22,20 @@ def _render_draw(year_id: int, label: str, manage_url: str):
     is shown in error messages and navigation; for regular years that's just
     the numeric year, while specials use their display name.
 
-    Regular years group entries by ``country.pot`` (entries without a pot
-    are excluded — same as the original behavior). Specials collapse every
-    entry into a single combined pot.
+    Entries without a pot are excluded. A special without any pots
+    collapses every entry into a single combined pot.
     """
     cursor = get_db().cursor()
     cursor.execute(
         """
         SELECT song.id AS song_id, song.title, song.entry_number,
                song.submitter_id AS submitter,
-               country.id AS cc, country.name, country.pot, country.genre, country.subgenre,
-               country.semifinal_constraints,
+               country.id AS cc, country.name, draw.pot, draw.genre, draw.subgenre,
+               draw.semifinal_constraints,
                sl.language_id AS language
         FROM current_song AS song
         JOIN country ON song.country_id = country.id
+        JOIN song_draw_field AS draw ON draw.song_id = song.id
         LEFT JOIN language_set_language sl
                ON sl.language_set_id = song.language_set_id AND sl.priority = 0
         WHERE song.year_id = %s AND song.main_participant AND NOT song.is_placeholder
@@ -45,7 +45,7 @@ def _render_draw(year_id: int, label: str, manage_url: str):
     )
     entries = cursor.fetchall()
 
-    single_pot = year_id < 0
+    single_pot = year_id < 0 and all(entry["pot"] is None for entry in entries)
     if single_pot:
         pots: dict[int, list[dict]] = {1: list(entries)}
     else:
@@ -104,6 +104,7 @@ def _render_draw(year_id: int, label: str, manage_url: str):
         year_label=label,
         manage_url=manage_url,
         single_pot=single_pot,
+        show_titles=year_id < 0,
     )
 
 
@@ -125,26 +126,27 @@ def draw_special(short_name: str):
     )
 
 
-def _validate_regular_draw_pots(cursor, year: int, data: dict[str, list[int]]) -> str | None:
-    if year < 0:
+def _validate_draw_pots(cursor, year: int, data: dict[str, list[int]]) -> str | None:
+    cursor.execute(
+        """
+        SELECT draw.pot, COUNT(*) AS entries
+        FROM current_song AS song
+        JOIN song_draw_field AS draw ON draw.song_id = song.id
+        WHERE song.year_id = %s AND song.main_participant
+          AND NOT song.is_placeholder
+          AND draw.pot IS NOT NULL
+        GROUP BY draw.pot
+        """,
+        (year,),
+    )
+    pot_counts = {row["pot"]: row["entries"] for row in cursor.fetchall()}
+    if year < 0 and not pot_counts:
         return None
 
     show_count = len(get_year_shows(year, pattern="sf"))
     if show_count == 0:
         return f"No semifinal shows found for {year}"
-    cursor.execute(
-        """
-        SELECT country.pot, COUNT(*) AS entries
-        FROM current_song AS song
-        JOIN country ON song.country_id = country.id
-        WHERE song.year_id = %s AND song.main_participant
-          AND NOT song.is_placeholder
-          AND country.pot IS NOT NULL
-        GROUP BY country.pot
-        """,
-        (year,),
-    )
-    pot_limits = {row["pot"]: math.ceil(row["entries"] / show_count) for row in cursor.fetchall()}
+    pot_limits = {pot: math.ceil(count / show_count) for pot, count in pot_counts.items()}
 
     for show, ro in data.items():
         if not ro:
@@ -152,9 +154,9 @@ def _validate_regular_draw_pots(cursor, year: int, data: dict[str, list[int]]) -
 
         cursor.execute(
             """
-            SELECT song.id AS song_id, country.pot
+            SELECT song.id AS song_id, draw.pot
             FROM current_song AS song
-            JOIN country ON song.country_id = country.id
+            JOIN song_draw_field AS draw ON draw.song_id = song.id
             WHERE song.year_id = %s AND song.main_participant AND song.id = ANY(%s)
             """,
             (year, ro),
@@ -192,9 +194,9 @@ def _validate_semifinal_constraints(cursor, year: int, data: dict[str, list[int]
             continue
         cursor.execute(
             """
-            SELECT song.id AS song_id, country.semifinal_constraints
+            SELECT song.id AS song_id, draw.semifinal_constraints
             FROM current_song AS song
-            JOIN country ON country.id = song.country_id
+            JOIN song_draw_field AS draw ON draw.song_id = song.id
             WHERE song.year_id = %s AND song.id = ANY(%s)
             """,
             (year, song_ids),
@@ -222,7 +224,7 @@ def draw_post(year: int):
     db = get_db()
     cursor = db.cursor()
 
-    validation_error = _validate_regular_draw_pots(cursor, year, data)
+    validation_error = _validate_draw_pots(cursor, year, data)
     validation_error = validation_error or _validate_semifinal_constraints(cursor, year, data)
     if validation_error:
         return {"error": validation_error}, 400
@@ -311,13 +313,14 @@ def draw_final(
         return render_template("error.html", error="No show '{show}' found for {year}"), 404
 
     cursor = get_db().cursor()
+    song_ids = [s.id for s in songs]
     cursor.execute(
-        "SELECT id, genre, subgenre FROM country WHERE id = ANY(%s)",
-        ([s.country.cc for s in songs],),
+        "SELECT song_id, genre, subgenre FROM song_draw_field WHERE song_id = ANY(%s)",
+        (song_ids,),
     )
-    countries = cursor.fetchall()
-    genre_by_cc = {row["id"]: row["genre"] for row in countries}
-    subgenre_by_cc = {row["id"]: row["subgenre"] for row in countries}
+    draw_fields = cursor.fetchall()
+    genre_by_song = {row["song_id"]: row["genre"] for row in draw_fields}
+    subgenre_by_song = {row["song_id"]: row["subgenre"] for row in draw_fields}
 
     cursor.execute(
         """
@@ -327,7 +330,7 @@ def draw_final(
           ON member.language_set_id = song.language_set_id
         WHERE song.id = ANY(%s) AND member.priority = 0
         """,
-        ([s.id for s in songs],),
+        (song_ids,),
     )
     language_by_song = {row["song_id"]: row["language_id"] for row in cursor.fetchall()}
     if can_draw:
@@ -338,8 +341,8 @@ def draw_final(
                     "song_id": song.id,
                     "cc": song.country.cc,
                     "submitter": song.submitter_id,
-                    "genre": genre_by_cc.get(song.country.cc),
-                    "subgenre": subgenre_by_cc.get(song.country.cc),
+                    "genre": genre_by_song.get(song.id),
+                    "subgenre": subgenre_by_song.get(song.id),
                     "language": language_by_song.get(song.id),
                 }
                 for song in songs
@@ -354,8 +357,8 @@ def draw_final(
         "admin/draw_individual.html",
         songs=songs,
         draw_order=draw_order,
-        genre_by_cc=genre_by_cc,
-        subgenre_by_cc=subgenre_by_cc,
+        genre_by_song=genre_by_song,
+        subgenre_by_song=subgenre_by_song,
         language_by_song=language_by_song,
         show=show,
         show_name=show_data.name,

@@ -1112,6 +1112,74 @@ def set_pots_post(year: int):
     return redirect(url_for("admin.set_pots", year=year))
 
 
+def _special_draw_entries(cursor, year: int) -> list[dict]:
+    cursor.execute(
+        """
+        SELECT song.id, song.title, country.name,
+               draw.pot, draw.genre, draw.subgenre
+        FROM current_song AS song
+        JOIN country ON song.country_id = country.id
+        JOIN song_draw_field AS draw ON draw.song_id = song.id
+        WHERE song.year_id = %s AND song.main_participant
+        ORDER BY draw.pot, country.name, song.entry_number
+    """,
+        (year,),
+    )
+    return cursor.fetchall()
+
+
+@bp.get("/manage/special/<short_name>/setpots")
+def set_special_pots(short_name: str):
+    special = _resolve_special(short_name)
+    if not special:
+        return render_template("error.html", error=f"Special '{short_name}' not found"), 404
+
+    entries = _special_draw_entries(get_db().cursor(), special["id"])
+    return render_template("admin/set_special_pots.html", entries=entries, special=special)
+
+
+@bp.post("/manage/special/<short_name>/setpots")
+def set_special_pots_post(short_name: str):
+    special = _resolve_special(short_name)
+    if not special:
+        return render_template("error.html", error=f"Special '{short_name}' not found"), 404
+
+    db = get_db()
+    cursor = db.cursor()
+    rows = []
+    for entry in _special_draw_entries(cursor, special["id"]):
+        song_id = entry["id"]
+        try:
+            pot = int(request.form.get(f"pot_{song_id}") or 0) or None
+            genre = _parse_draw_genres(request.form.get(f"genre_{song_id}"))
+            subgenre = int(request.form.get(f"subgenre_{song_id}") or 0) or None
+        except ValueError:
+            return render_template(
+                "error.html", error=f"Invalid draw fields for song {song_id}"
+            ), 400
+        if (pot is not None and pot < 0) or (subgenre is not None and subgenre < 0):
+            return render_template(
+                "error.html", error=f"Invalid draw fields for song {song_id}"
+            ), 400
+        if pot or genre or subgenre:
+            rows.append((song_id, pot, genre, subgenre))
+
+    cursor.execute(
+        """
+        DELETE FROM special_draw_entry
+        USING song
+        WHERE song.id = special_draw_entry.song_id AND song.year_id = %s
+    """,
+        (special["id"],),
+    )
+    cursor.executemany(
+        "INSERT INTO special_draw_entry (song_id, pot, genre, subgenre) VALUES (%s, %s, %s, %s)",
+        rows,
+    )
+    db.commit()
+    return redirect(url_for("admin.set_special_pots", short_name=short_name))
+
+
 def _parse_draw_genres(value) -> list[int] | None:
     if value is None or value == "":
         return None

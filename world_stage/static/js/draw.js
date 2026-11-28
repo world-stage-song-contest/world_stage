@@ -504,12 +504,12 @@ async function next() {
 /**
  * Size every stacked pot to the widest country card across all of them,
  * so one long name (e.g. "Bosnia and Herzegovina") doesn't leave a single
- * pot wider than the rest. Skips the specials / single-pot layout, which
- * uses its own responsive grid and hides the country name.
+ * pot wider than the rest. Skips the single-pot layout, which uses its
+ * own responsive grid.
  */
 function sizePotsToWidestCountry() {
     const potsEl = document.getElementById('pots');
-    if (!potsEl || potsEl.classList.contains('with-titles')) return;
+    if (!potsEl || potsEl.classList.contains('single')) return;
 
     // Clear any previous value first so a re-run (e.g. after web fonts
     // load) measures the natural content width rather than the uniform

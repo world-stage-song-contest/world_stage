@@ -50,6 +50,7 @@
         <li><a href="{{ url_for('admin.set_pots', year=year.id) }}">Set Pots</a></li>
         <li><a href="{{ url_for('admin.verifications', year=year.id) }}">Verifications</a></li>
         {% else %}
+        <li><a href="{{ url_for('admin.set_special_pots', short_name=year.special_short_name) }}">Set Pots</a></li>
         <li><a href="{{ url_for('admin.verifications_special', short_name=year.special_short_name) }}">Verifications</a></li>
         {% endif %}
         {% set has_repechage = shows | selectattr('short_name', 'equalto', 'sc') | list | length > 0 %}

@@ -21,6 +21,7 @@ class SearchBudget:
 class DrawEntry:
     data: dict[str, Any]
     pot: int
+    country_limit: int = 1
 
     @property
     def song_id(self) -> int:
@@ -58,7 +59,7 @@ class ShowState:
     entries: list[DrawEntry] = field(default_factory=list)
     submitters: set[int] = field(default_factory=set)
     pots: set[int] = field(default_factory=set)
-    codes: set[str] = field(default_factory=set)
+    codes: Counter = field(default_factory=Counter)
     balance_counts: dict[str, Counter] = field(
         default_factory=lambda: {key: Counter() for key in BALANCE_KEYS}
     )
@@ -84,7 +85,7 @@ def _can_place_regular(
         return False
     if check_pot and entry.pot in show.pots:
         return False
-    if entry.code in show.codes:
+    if show.codes[entry.code] >= entry.country_limit:
         return False
     if balance_ceils:
         for key in BALANCE_KEYS:
@@ -99,7 +100,7 @@ def _place(show: ShowState, entry: DrawEntry, *, track_pot: bool = True):
     show.submitters.add(entry.submitter)
     if track_pot:
         show.pots.add(entry.pot)
-    show.codes.add(entry.code)
+    show.codes[entry.code] += 1
     for key in BALANCE_KEYS:
         for tag in entry.tags(key):
             show.balance_counts[key][tag] += 1
@@ -110,7 +111,9 @@ def _remove(show: ShowState, entry: DrawEntry, *, track_pot: bool = True):
     show.submitters.remove(entry.submitter)
     if track_pot:
         show.pots.remove(entry.pot)
-    show.codes.remove(entry.code)
+    show.codes[entry.code] -= 1
+    if show.codes[entry.code] <= 0:
+        del show.codes[entry.code]
     for key in BALANCE_KEYS:
         for tag in entry.tags(key):
             show.balance_counts[key][tag] -= 1
@@ -491,6 +494,9 @@ def draw_semifinals(
         _assign_single_pot([entry for pot in draw_pots for entry in pot], shows, rng)
     else:
         all_entries = [entry for pot in draw_pots for entry in pot]
+        country_limits = _ceiling_by_key(all_entries, "cc", len(shows))
+        for entry in all_entries:
+            entry.country_limit = country_limits[entry.code]
         balance_ceils = {key: _ceiling_by_key(all_entries, key, len(shows)) for key in BALANCE_KEYS}
         for ceilings in (
             balance_ceils,

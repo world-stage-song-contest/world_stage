@@ -1,7 +1,7 @@
 import uuid
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 
@@ -356,3 +356,67 @@ def test_set_pots_saves_and_clears_genres_and_subgenre(client, db, draw_setup):
             assert set(unchanged["semifinal_constraints"] or []) == set(semifinals)
 
     property_test()
+
+
+def test_special_draw_uses_entry_pots_and_leaves_country_pots(client, db, draw_setup):
+    with db.cursor() as cur:
+        cur.execute(
+            """INSERT INTO year (id, special_name, special_short_name)
+               VALUES (-2061, 'Pot test', 'pot-test') ON CONFLICT DO NOTHING"""
+        )
+        cur.execute(
+            """INSERT INTO show (year_id, show_type, show_number, status)
+               VALUES (-2061, 'sf', 1, 'draw'), (-2061, 'sf', 2, 'draw')
+               ON CONFLICT DO NOTHING"""
+        )
+        song_ids = []
+        for cc, entry_number, submitter in (("US", 1, 1), ("US", 2, 2), ("ES", 1, 3)):
+            song_id = cur.execute(
+                """INSERT INTO song (country_id, year_id, entry_number)
+                   VALUES (%s, -2061, %s) RETURNING id""",
+                (cc, entry_number),
+            ).fetchone()["id"]
+            cur.execute(
+                """INSERT INTO song_data (song_id, submitter_id, title, artist_credit_set_id)
+                   VALUES (%s, %s, %s, test_artist_credit('Artist'))""",
+                (song_id, submitter, f"{cc} {entry_number}"),
+            )
+            song_ids.append(song_id)
+    db.commit()
+
+    @settings(max_examples=20, deadline=None)
+    @given(pots=st.lists(st.integers(min_value=0, max_value=2), min_size=3, max_size=3))
+    def property_test(pots):
+        response = client.post(
+            "/admin/manage/special/pot-test/setpots",
+            data={f"pot_{song_id}": pot for song_id, pot in zip(song_ids, pots, strict=True)},
+        )
+        assert response.status_code == 302
+
+        payload = client.get(
+            "/admin/manage/special/pot-test/draw", headers={"Accept": "application/json"}
+        ).get_json()
+        pot_by_song = {song_id: pot for song_id, pot in zip(song_ids, pots, strict=True)}
+        expected = {song_id for song_id, pot in pot_by_song.items() if pot} or set(song_ids)
+        drawn = [
+            [entry["song_id"] for entry in entries]
+            for entries in payload["draw_assignments"].values()
+        ]
+        assert sorted(song_id for show in drawn for song_id in show) == sorted(expected)
+        for pot in set(pots) - {0}:
+            pot_size = sum(p == pot for p in pots)
+            assert all(
+                sum(pot_by_song[song_id] == pot for song_id in show) <= -(-pot_size // 2)
+                for show in drawn
+            )
+        assert db.execute("SELECT pot FROM country WHERE id = 'US'").fetchone()["pot"] == 1
+
+    try:
+        property_test()
+    finally:
+        with db.cursor() as cur:
+            cur.execute("DELETE FROM song_data WHERE song_id = ANY(%s)", (song_ids,))
+            cur.execute("DELETE FROM song WHERE id = ANY(%s)", (song_ids,))
+            cur.execute("DELETE FROM show WHERE year_id = -2061")
+            cur.execute("DELETE FROM year WHERE id = -2061")
+        db.commit()
