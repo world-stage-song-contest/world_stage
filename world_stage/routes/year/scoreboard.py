@@ -14,7 +14,7 @@ from ...utils import (
     render_template,
     with_auth,
 )
-from ...utils.voting import result_points
+from ...utils.voting import pool_max_score, result_points
 from .common import bp, resolve_special
 from .penalty import _show_penalties
 from .themes import scoreboard_theme
@@ -97,8 +97,14 @@ def _scoreboard_data(show_data, songs) -> dict:
     )
     voter_assoc = {row["username"]: row for row in cursor.fetchall()}
 
+    pool = None
+    if show_data.point_system["kind"] == "pool":
+        system = show_data.point_system["metadata"]
+        pool = {"total": system["total_points"], "cap": pool_max_score(system)}
+
     return {
         "songs": songs,
+        "pool": pool,
         "results": results,
         "points": points,
         "vote_order": vote_order,

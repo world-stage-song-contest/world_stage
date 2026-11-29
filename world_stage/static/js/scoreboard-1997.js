@@ -54,11 +54,19 @@
         return {element, flagFrame, smallFlagSource, name, current, total};
     }
 
-    function createPointsLegend() {
-        document.querySelector("#points-row").replaceChildren();
+    function createPointsLegend(points) {
+        const ranks = ["first", "second", "third"];
+        const cells = [...points].reverse().map((point, index) => {
+            const cell = document.createElement("div");
+            cell.classList.add("sb97-legend-point");
+            if (ranks[index]) cell.classList.add(`sb97-legend-${ranks[index]}`);
+            cell.textContent = String(point);
+            return cell;
+        });
+        document.querySelector("#points-row").replaceChildren(...cells);
     }
 
-    function createVotingCard({name, code, country, username, penalty = false}) {
+    function createVotingCard({name, code, country, username, poolTotal, penalty = false}) {
         const element = document.createElement("div");
         element.classList.add("sb97-card", "unloaded");
         if (penalty) element.classList.add("penalty-card");
@@ -90,6 +98,22 @@
             copy.appendChild(detail);
         }
 
+        if (poolTotal != null) {
+            const counter = document.createElement("div");
+            counter.classList.add("sb97-card-pool");
+            element.appendChild(counter);
+
+            const label = document.createElement("span");
+            label.classList.add("sb97-card-pool-label");
+            label.textContent = "Points left";
+            counter.appendChild(label);
+
+            const value = document.createElement("span");
+            value.classList.add("sb97-card-pool-value");
+            value.textContent = String(poolTotal);
+            counter.appendChild(value);
+        }
+
         return element;
     }
 
@@ -97,6 +121,11 @@
         element.classList.toggle("negative", value < 0);
         element.classList.toggle("zero", value === 0);
         element.textContent = String(value);
+    }
+
+    function renderPoolCounter(card, value) {
+        const element = card.querySelector(".sb97-card-pool-value");
+        if (element) element.textContent = String(value);
     }
 
     function renderText(element, value) {
@@ -187,6 +216,7 @@
         createVotingCard,
         renderNumber,
         renderText,
+        renderPoolCounter,
         positionRow,
         setActive,
         setInactive,

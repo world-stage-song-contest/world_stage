@@ -95,6 +95,24 @@
     font-size: 0.75em;
 }
 
+.voting-card-pool {
+    margin-left: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.25em;
+    font-family: 'Eurostile', sans-serif;
+}
+
+.voting-card-pool-label {
+    font-size: 0.75em;
+}
+
+.voting-card-pool-value {
+    font-size: 2em;
+    filter: brightness(2);
+}
+
 /* Stand-in card shown during the penalty stage at the end of voting —
    no real flag, just a hint that something different is happening. */
 .voting-card.penalty-card .voting-card-flag {
@@ -105,7 +123,7 @@
 }
 
 #points-row {
-    display: none;
+    display: flex;
     gap: 0.5em;
     align-items: center;
     justify-content: center;

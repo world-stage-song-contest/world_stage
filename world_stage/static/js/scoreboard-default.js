@@ -90,7 +90,7 @@
         }
     }
 
-    function createVotingCard({name, code, country, username, penalty = false}) {
+    function createVotingCard({name, code, country, username, poolTotal, penalty = false}) {
         const element = document.createElement("div");
         element.classList.add("voting-card", "unloaded");
         if (penalty) element.classList.add("penalty-card");
@@ -120,7 +120,26 @@
             wrapper.appendChild(countryElement);
         }
 
+        if (poolTotal != null) {
+            const counter = document.createElement("div");
+            counter.classList.add("voting-card-pool");
+            element.appendChild(counter);
+
+            const label = document.createElement("span");
+            label.classList.add("voting-card-pool-label");
+            label.textContent = "Points left";
+            counter.appendChild(label);
+
+            const value = makePointDisplay(String(poolTotal).length, "voting-card-pool-value");
+            counter.appendChild(value);
+        }
+
         return element;
+    }
+
+    function renderPoolCounter(card, value) {
+        const element = card.querySelector(".voting-card-pool-value");
+        if (element) renderNumber(element, value);
     }
 
     function renderNumber(element, value) {
@@ -184,6 +203,7 @@
         createVotingCard,
         renderNumber,
         renderText,
+        renderPoolCounter,
         positionRow,
         setActive,
         setInactive,

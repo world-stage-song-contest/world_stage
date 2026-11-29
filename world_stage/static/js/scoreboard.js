@@ -12,6 +12,8 @@ let useSongTitleLabels = false;
 // {song_id: penalty} — populated from the server. Songs absent from the
 // map have no penalty.
 let penalties = {}
+// {total, cap} for point-pool shows, null for ranked shows.
+let pool = null;
 
 const theme = window.scoreboardTheme;
 if (!theme) {
@@ -23,7 +25,7 @@ if (!theme) {
 // independent of any stylesheet's selectors or geometry.
 const requiredThemeMethods = [
     "createRow", "createPointsLegend", "createVotingCard", "renderNumber",
-    "renderText", "positionRow", "setActive", "setInactive", "markReceived",
+    "renderText", "renderPoolCounter", "positionRow", "setActive", "setInactive", "markReceived",
     "applyPenalty", "stopMoving", "markCannotWin", "markWinner", "markOwnEntry",
     "setFinalPlace", "showVotingCard", "hideVotingCard", "updateJuryProgress",
     "completeJuryProgress", "reset", "toggleHeader"
@@ -86,6 +88,7 @@ async function loadVotes(year, show) {
     votes = json.results;
     associations = json.associations;
     penalties = json.penalties || {};
+    pool = json.pool;
 }
 
 const displayValues = new WeakMap();
@@ -294,6 +297,18 @@ class Country {
     }
 
     /**
+     * Raise this entry's score in the current ballot by one point.
+     * @param {number} score  The new score from this ballot.
+     */
+    addPoint(score) {
+        if (score > 1 && --this.votes[score - 1] === 0) delete this.votes[score - 1];
+        this.votes[score]++;
+        animatePoints(this.view.total, this.points);
+        animatePoints(this.view.current, score);
+        this.setActive();
+    }
+
+    /**
      * @param {number} place
      */
     setPlace(place) {
@@ -402,21 +417,117 @@ let delay = 1000;
 let isReset = false;
 let isVoting = false;
 
-async function sortCountries() {
+async function sortCountries(wait = delay * 2.5) {
     const gen = runGen;
-    await sleep(delay * 2.5);
+    await sleep(wait);
     if (gen !== runGen) return;
 
     ro.sort((a, b) => b.compare(a));
     for (const [i, c] of ro.entries()) {
-        setTimeout(() => {
-            if (gen !== runGen) return;
-            theme.stopMoving(c.view);
-        }, delay * 2.5);
         c.setPosition(i, perColumn);
     }
 
-    await sleep(delay * 2.5);
+    // A transition is cancelled when another one replaces it.
+    const moves = ro.flatMap(c => c.view.element.getAnimations())
+        .filter(animation => animation instanceof CSSTransition)
+        .map(animation => animation.finished.catch(() => {}));
+    await Promise.all([sleep(wait), ...moves]);
+    if (gen !== runGen) return;
+
+    for (const c of ro) {
+        theme.stopMoving(c.view);
+    }
+}
+
+async function revealRankedBallot(vts) {
+    const gen = runGen;
+    const stale = () => gen !== runGen;
+    const pointsImmediate = points.slice(0, points.length - 3);
+    const pointsDelayed = points.slice(points.length - 3);
+
+    for (const pt of pointsImmediate) {
+        while (paused) {
+            if (isReset) {
+                isReset = false;
+                return false;
+            }
+            await sleep(100);
+            if (stale()) return false;
+        }
+
+        for (const [songId, score] of Object.entries(vts)) {
+            if (score === pt) countries[songId].vote(pt);
+        }
+    }
+
+    await sortCountries();
+    if (stale()) return false;
+
+    for (const pt of pointsDelayed) {
+        while (paused) {
+            if (isReset) {
+                isReset = false;
+                return false;
+            }
+            await sleep(100);
+            if (stale()) return false;
+        }
+
+        for (const [songId, score] of Object.entries(vts)) {
+            if (score === pt) countries[songId].vote(pt);
+        }
+
+        await sortCountries();
+        if (stale()) return false;
+    }
+    return true;
+}
+
+/**
+ * Highlight every entry in a point-pool ballot, then give each one point per
+ * round until it reaches its score. Rounds get slower as scores approach the cap.
+ */
+async function revealPoolBallot(ballot, card) {
+    const gen = runGen;
+    const stale = () => gen !== runGen;
+
+    const awards = Object.entries(ballot)
+        .map(([songId, score]) => [countries[songId], score])
+        .filter(([country, score]) => country && score > 0);
+    let left = pool.total;
+    theme.renderPoolCounter(card, left);
+
+    for (const [country] of awards) country.setActive();
+    await sleep(delay);
+    if (stale()) return false;
+
+    const rounds = Math.max(0, ...awards.map(([, score]) => score));
+    for (let round = 1; round <= rounds; round++) {
+        while (paused) {
+            if (isReset) {
+                isReset = false;
+                return false;
+            }
+            await sleep(100);
+            if (stale()) return false;
+        }
+
+        let recipients = 0;
+        for (const [country, score] of awards) {
+            if (score >= round) {
+                country.addPoint(round);
+                left--;
+                recipients++;
+            }
+        }
+        theme.renderPoolCounter(card, left);
+
+        // A single song left means no suspense about who gets the next points.
+        const share = recipients === 1 ? 0.1 : Math.max(0.1, Math.min(1, round / pool.cap));
+        await sortCountries(delay * 2.5 * share);
+        if (stale()) return false;
+    }
+    return true;
 }
 
 async function vote() {
@@ -427,9 +538,6 @@ async function vote() {
 
     let juryCount = 0;
     const voterCount = voteOrder.length;
-    const pointsImmediate = points.slice(0, points.length - 3);
-    const pointsDelayed = points.slice(points.length - 3);
-
     // Penalties are revealed up front so their effect is baked into the
     // running totals shown during voting (Country.points already
     // subtracts ``this.penalty`` from the raw vote total).
@@ -455,7 +563,8 @@ async function vote() {
             name: nickname,
             code,
             country,
-            username: from
+            username: from,
+            poolTotal: pool?.total
         });
         fromJury.appendChild(card);
 
@@ -483,41 +592,10 @@ async function vote() {
             if (stale()) return;
         }
 
-        for (const pt of pointsImmediate) {
-            while (paused) {
-                if (isReset) {
-                    isReset = false;
-                    return;
-                }
-                await sleep(100);
-                if (stale()) return;
-            }
-
-            for (const [songId, score] of Object.entries(vts)) {
-                if (score === pt) countries[songId].vote(pt);
-            }
-        }
-
-        await sortCountries();
-        if (stale()) return;
-
-        for (const pt of pointsDelayed) {
-            while (paused) {
-                if (isReset) {
-                    isReset = false;
-                    return;
-                }
-                await sleep(100);
-                if (stale()) return;
-            }
-
-            for (const [songId, score] of Object.entries(vts)) {
-                if (score === pt) countries[songId].vote(pt);
-            }
-
-            await sortCountries();
-            if (stale()) return;
-        }
+        const revealed = pool
+            ? await revealPoolBallot(vts, card)
+            : await revealRankedBallot(vts);
+        if (!revealed) return;
 
         theme.hideVotingCard(card);
         await sleep(delay * 2.5);
@@ -665,7 +743,11 @@ async function onLoad(year, show, songTitleLabels = false) {
         await reset();
     }
 
-    theme.createPointsLegend(points);
+    if (pool) {
+        document.querySelector("#points-row").remove();
+    } else {
+        theme.createPointsLegend(points);
+    }
     populate();
     await vote();
 }

@@ -141,12 +141,58 @@ body {
     text-transform: uppercase;
 }
 
+.sb97-card-pool {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: flex-end;
+    line-height: 1;
+}
+
+.sb97-card-pool-label {
+    font-family: 'Letter Gothic', monospace;
+    font-size: 0.78rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.sb97-card-pool-value {
+    font-family: 'Letter Gothic', monospace;
+    font-size: 2.4rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
 .sb97-card.penalty-card {
     color: #7b1d25;
     background: #efc5c5;
 }
 
-#scoreboard #points-row { display: none; }
+#scoreboard #points-row {
+    display: flex;
+    justify-content: center;
+    gap: 4px;
+    margin: 0 0 7px;
+}
+
+.sb97-legend-point {
+    min-width: 2.2em;
+    padding: 4px 6px;
+    box-sizing: border-box;
+    text-align: center;
+    color: #082952;
+    background: var(--sb97-score);
+    border: 2px solid var(--sb97-grid);
+    font-family: 'Letter Gothic', monospace;
+    font-size: 1.15rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+.sb97-legend-first { background: #fff0a6; }
+.sb97-legend-second { background: #e4edf3; }
+.sb97-legend-third { background: #d7b286; }
 
 #scoreboard #container {
     position: relative;
