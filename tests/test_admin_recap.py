@@ -369,3 +369,68 @@ def test_all_recap_data_variants_include_submitter(client, db):
         assert "show_name" not in row
 
     property_test()
+
+
+def test_special_year_forms_give_the_same_recap_and_playlist(app, client, db):
+    def cleanup():
+        db.rollback()
+        db.execute("DELETE FROM song_show")
+        db.execute("DELETE FROM song_data WHERE song_id IN (SELECT id FROM song WHERE year_id < 0)")
+        db.execute("DELETE FROM song WHERE year_id < 0")
+        db.execute("DELETE FROM show WHERE year_id < 0")
+        db.execute("DELETE FROM year WHERE id < 0")
+        db.commit()
+
+    @settings(max_examples=12, deadline=None)
+    @given(
+        special_id=st.integers(1, 999),
+        short_name=st.from_regex(r"[a-z][a-z0-9]{0,6}", fullmatch=True),
+        opening=st.booleans(),
+    )
+    def property_test(special_id, short_name, opening):
+        cleanup()
+        year_id = -special_id
+        db.execute(
+            """INSERT INTO year (id, status, special_name, special_short_name, metadata)
+               VALUES (%s, 'closed', 'Special', %s, %s)""",
+            (year_id, short_name, json.dumps({"opening": opening, "countdown": opening})),
+        )
+        show_id = db.execute(
+            "INSERT INTO show (year_id, show_type, show_number) VALUES (%s, 'sf', 1) RETURNING id",
+            (year_id,),
+        ).fetchone()["id"]
+        song_id = db.execute(
+            """INSERT INTO song (year_id, country_id, entry_code)
+               VALUES (%s, 'US', 'abc') RETURNING id""",
+            (year_id,),
+        ).fetchone()["id"]
+        db.execute(
+            """INSERT INTO song_data (song_id, submitter_id, artist_credit_set_id, title)
+               VALUES (%s, 1, test_artist_credit('Artist'), 'Song')""",
+            (song_id,),
+        )
+        db.execute(
+            "INSERT INTO song_show (song_id, show_id, running_order) VALUES (%s, %s, 1)",
+            (song_id, show_id),
+        )
+        db.commit()
+
+        results = set()
+        for year in (str(year_id), short_name, short_name.upper(), f"{special_id:04d}"):
+            with app.app_context():
+                playlist = get_cytube_playlist([f"{year}-sf1"])
+            shows = [
+                row["show"]
+                for t, key in (("show", f"{year}-sf1"), ("year", year))
+                for row in client.get(
+                    "/api/recap", query_string={"type": t, "show": key}
+                ).get_json()["result"]
+            ]
+            results.add((playlist, tuple(shows)))
+        assert len(results) == 1
+        assert f"{year_id}" not in playlist + "".join(shows) and len(shows) == 2
+
+    try:
+        property_test()
+    finally:
+        cleanup()

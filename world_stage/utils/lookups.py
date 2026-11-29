@@ -5,6 +5,7 @@ from .types import Country, ShowData
 from .voting import get_point_system
 
 YEAR_ID_RE = re.compile(r"-?\d{1,18}")
+MEDIA_SPECIAL_ID_RE = re.compile(r"0\d{3}")
 SHOW_KEY_RE = re.compile(r"(-?\d+|[A-Za-z][A-Za-z0-9]*)-(.+)")
 
 
@@ -175,8 +176,13 @@ def get_closed_years() -> list[int]:
 
 
 def resolve_year_key(key: str | int) -> int | None:
-    """Return the ID of the year with this numeric ID or special short name in any case."""
+    """Return the ID of the year with this numeric ID, media ID or special short name in any case.
+
+    A media ID is a special's ID as four digits without the sign, as in ``0005``.
+    """
     key = str(key)
+    if MEDIA_SPECIAL_ID_RE.fullmatch(key):
+        key = f"-{int(key)}"
     if YEAR_ID_RE.fullmatch(key):
         row = get_db().execute("SELECT id FROM year WHERE id = %s", (int(key),)).fetchone()
     else:

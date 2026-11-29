@@ -102,7 +102,7 @@ def _get_opening_act_country(cursor, year: int, short_name: str) -> str | None:
 
 def get_show_segments(cursor, show_id: int) -> tuple[list[dict], list[dict]]:
     cursor.execute(
-        """SELECT show.year_id, show.metadata, year.metadata AS year_metadata,
+        """SELECT show.year_id, year.special_name, show.metadata, year.metadata AS year_metadata,
                   COALESCE(nf.metadata, '{}'::jsonb) AS national_final_metadata,
                   COALESCE(nf.short_name || '-', '') || show.short_name AS short_name
            FROM show
@@ -129,10 +129,11 @@ def get_show_segments(cursor, show_id: int) -> tuple[list[dict], list[dict]]:
         }
 
     opening_url = national_final_metadata.get("opening_url") or (
-        f"{media}/openings/{year}.mov" if year_metadata.get("opening") is True
+        f"{media}/openings/{abs(year):04d}.mov" if year_metadata.get("opening") is True
         else f"{media}/openings/ws_opening.json"
     )
-    intro = [entry("opening", f"WS {year} Opening", opening_url)]
+    event_name = show["special_name"] or f"WS {year}"
+    intro = [entry("opening", f"{event_name} Opening", opening_url)]
     opening_act = metadata.get("opening")
     if not opening_act and year >= 0:
         country = _get_opening_act_country(cursor, year, short_name)
@@ -142,7 +143,7 @@ def get_show_segments(cursor, show_id: int) -> tuple[list[dict], list[dict]]:
         intro.append(entry("opening", "Opening act", opening_act))
 
     countdown = (
-        f"{media}/countdown/{year}.mov" if year_metadata.get("countdown") is True
+        f"{media}/countdown/{abs(year):04d}.mov" if year_metadata.get("countdown") is True
         else f"{media}/countdown/countdown_with_sound.json"
     )
     outro = [entry("announcement", "Voting announcement", f"{media}/silence/silence.mov")]

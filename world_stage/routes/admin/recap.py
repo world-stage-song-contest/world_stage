@@ -54,6 +54,7 @@ def _lookup_many(
 class Spec:
     parse: Callable[[list[str], Any], Any]  # (form_data, cursor) -> param
     sql: LiteralString
+    filters_specials: bool
 
 
 def _parse_show_ids(form_data: list[str], cursor) -> list[int]:
@@ -101,8 +102,8 @@ WITH song_data AS (
     SELECT DISTINCT ON (song.id, show.id)
            show.id as show_id, show.year_id AS year, year.special_short_name,
            account.username AS submitter,
-           show.year_id || COALESCE(national_final.short_name || '-', '')
-               || show.short_name AS show,
+           TO_CHAR(ABS(show.year_id), 'FM0000')
+               || COALESCE(national_final.short_name || '-', '') || show.short_name AS show,
            song.id AS song_id, running_order AS ro,
            LOWER(country.id) AS cc, song.entry_code,
            COALESCE(alternative_name.name, country.name) AS country,
@@ -125,7 +126,7 @@ WITH song_data AS (
       AND (alternative_name.from_year_id IS NULL OR song.year_id >= alternative_name.from_year_id)
       AND (alternative_name.to_year_id IS NULL OR song.year_id <= alternative_name.to_year_id)
     LEFT JOIN account ON song.submitter_id = account.id
-    WHERE show.id = ANY(%s) AND (%s OR (show.year_id < 0) = %s)
+    WHERE show.id = ANY(%s)
     ORDER BY song.id, show.id
 )
 SELECT song_id, year, special_short_name, submitter, show, ro, cc, entry_code, country,
@@ -140,7 +141,8 @@ _SQL_YEAR = """
 WITH song_data AS (
     SELECT song.year_id as show_id, song.year_id AS year, year.special_short_name,
            account.username AS submitter,
-           song.year_id AS show, song.id AS song_id, UPPER(country.id) AS ro,
+           TO_CHAR(ABS(song.year_id), 'FM0000') AS show,
+           song.id AS song_id, UPPER(country.id) AS ro,
            LOWER(country.id) AS cc, song.entry_code,
            COALESCE(alternative_name.name, country.name) AS country,
            artist, title, video_link AS media_link, snippet_start, snippet_end,
@@ -159,7 +161,7 @@ WITH song_data AS (
       AND (alternative_name.to_year_id IS NULL OR song.year_id <= alternative_name.to_year_id)
     JOIN year ON year.id = song.year_id
     LEFT JOIN account ON song.submitter_id = account.id
-    WHERE song.year_id = ANY(%s) AND (%s OR (song.year_id < 0) = %s)
+    WHERE song.year_id = ANY(%s)
       AND song.main_participant
     ORDER BY LOWER(country.id)
 )
@@ -249,10 +251,10 @@ ORDER BY year, country
 """
 
 _SPECS: dict[str, Spec] = {
-    "show": Spec(parse=_parse_show_ids, sql=_SQL_SHOW),
-    "year": Spec(parse=_parse_years, sql=_SQL_YEAR),
-    "country": Spec(parse=_parse_countries, sql=_SQL_COUNTRY),
-    "submitter": Spec(parse=_parse_submitter_ids, sql=_SQL_SUBMITTER),
+    "show": Spec(parse=_parse_show_ids, sql=_SQL_SHOW, filters_specials=False),
+    "year": Spec(parse=_parse_years, sql=_SQL_YEAR, filters_specials=False),
+    "country": Spec(parse=_parse_countries, sql=_SQL_COUNTRY, filters_specials=True),
+    "submitter": Spec(parse=_parse_submitter_ids, sql=_SQL_SUBMITTER, filters_specials=True),
 }
 
 _DEFAULT_SNIPPET_START = 50
@@ -275,7 +277,10 @@ def get_recap_data(
 
     try:
         param = spec.parse(form_data, cursor)
-        cursor.execute(spec.sql, (param, specials == "true", specials == "only"))
+        params = [param]
+        if spec.filters_specials:
+            params += [specials == "true", specials == "only"]
+        cursor.execute(spec.sql, params)
         data = cursor.fetchall()
         for row in data:
             if row["snippet_start"] is None and row["snippet_end"] is None:
@@ -328,7 +333,7 @@ def get_cytube_playlist_for_show(show_id: int) -> str | None:
 
     cursor.execute(
         """
-        SELECT LOWER(country.id) AS cc, country.name AS country,
+        SELECT LOWER(country.id) AS cc, country.name AS country, song.entry_code,
                song.artist, song.title, song.video_link, song.main_participant,
                national_final_song.postcard_url
         FROM song_show
@@ -351,7 +356,7 @@ def get_cytube_playlist_for_show(show_id: int) -> str | None:
     ):
         cursor.execute(
             """
-            SELECT LOWER(country.id) AS cc, country.name AS country,
+            SELECT LOWER(country.id) AS cc, country.name AS country, song.entry_code,
                    song.artist, song.title, song.video_link, song.main_participant
             FROM year
             JOIN country ON year.host_id = country.id
@@ -381,9 +386,10 @@ def get_cytube_playlist_for_show(show_id: int) -> str | None:
         cc = song["cc"]
         media_url = song["video_link"]
         if not media_url:
-            if not song["main_participant"]:
+            media_code = song["entry_code"] if year < 0 else cc
+            if not song["main_participant"] or not media_code:
                 raise BadRecapRequestError(f"Media link missing for {song['title']}.")
-            media_url = f"{_MEDIA_URL}/ws{year}{cc}.json"
+            media_url = f"{_MEDIA_URL}/ws{abs(year):04d}{media_code}.json"
         if is_media_url(media_url):
             parsed = urlsplit(media_url)
             media_url = parsed._replace(

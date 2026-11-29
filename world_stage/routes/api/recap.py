@@ -25,9 +25,11 @@ def recap():
     """Return recap data for one or more shows, years, countries, or submitters.
 
     The ``type`` query parameter selects the variant. Repeat ``show`` to
-    request multiple values, for example ``?type=show&show=2025-sf1``. Set
-    Set ``specials=true`` to include special-year entries, or ``specials=only``
-    to return only special-year entries. It is false by default.
+    request multiple values, for example ``?type=show&show=2025-sf1``. For
+    ``type=country`` and ``type=submitter``, set ``specials=true`` to include
+    special-year entries, or ``specials=only`` to return only special-year
+    entries. It is false by default. Named shows and years always return
+    their entries.
     """
     recap_type = request.args.get("type", "")
     selections = request.args.getlist("show")
