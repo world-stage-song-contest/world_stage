@@ -8,7 +8,7 @@ from hypothesis import strategies as st
 def test_nf_playlist_export_checks_owner_and_show_scope(client, db, login):
     db.execute(
         """INSERT INTO year (id, status, special_name, special_short_name)
-           VALUES (-2042, 'closed', 'Playlist special', 'playlist-special')
+           VALUES (-2042, 'closed', 'Playlist special', 'playlistspecial')
            ON CONFLICT DO NOTHING"""
     )
     nf_id = db.execute(
@@ -63,7 +63,7 @@ def test_nf_playlist_export_checks_owner_and_show_scope(client, db, login):
         client.delete_cookie("session")
         if actor != "anonymous":
             login({"owner": 2, "admin": 1, "editor": 3, "other": 3}[actor])
-        year_path = "special/playlist-special" if special else "2025"
+        year_path = "special/playlistspecial" if special else "2025"
         show_id = shows[0 if own_show else 1]
 
         response = client.get(f"/year/{year_path}/nfs/playlist/shows/{show_id}/playlist")

@@ -59,6 +59,7 @@ ENTRY_FIELDS = {
     "submitter": "e.username",
     "year": "e.year_id",
     "special": "(e.year_id < 0)",
+    "special_short_name": "e.special_short_name",
     "language": """ARRAY(
         SELECT l.name FROM language_set_language member
         JOIN language l ON l.id = member.language_id
@@ -121,6 +122,7 @@ SOURCES = {
         {
             "year": "y.id",
             "special": "(y.id < 0)",
+            "special_short_name": "y.special_short_name",
             "status": "y.status",
             "country": "array_remove(ARRAY[c.name, c.id, c.cc3], NULL)",
         },
@@ -166,6 +168,7 @@ SOURCES = {
         {
             "year": "y.id",
             "special": "(y.id < 0)",
+            "special_short_name": "y.special_short_name",
             "status": "s.status",
             "show_type": "s.show_type",
             "date": "s.date::date",

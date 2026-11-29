@@ -107,7 +107,7 @@ def test_listens_keep_playback_snapshots_after_edits_and_deletion(app, client, d
 def test_public_listen_history_preserves_each_users_plays_in_date_order(app, client, db, login):
     db.execute(
         """INSERT INTO year (id, status, special_name, special_short_name)
-           VALUES (-2024, 'closed', 'History Special', 'history-special')"""
+           VALUES (-2024, 'closed', 'History Special', 'historyspecial')"""
     )
     songs = []
     for year, entry_number in [(2024, 2), (-2024, 1), (2024, 3)]:

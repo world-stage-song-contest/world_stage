@@ -313,7 +313,7 @@ def test_genre_bias_matches_language_bias_for_the_same_current_song_groups(app, 
                 if kind == "special":
                     cursor.execute(
                         """INSERT INTO year (id, status, host_id, special_name, special_short_name)
-                           VALUES (-100, 'closed', 'US', 'Bias special', 'bias-special')"""
+                           VALUES (-100, 'closed', 'US', 'Bias special', 'biasspecial')"""
                     )
                 if kind == "national_final":
                     final_id = cursor.execute(

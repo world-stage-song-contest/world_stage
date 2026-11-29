@@ -9,7 +9,7 @@ def _seed_results_show(db, year=2024):
         if year < 0:
             cursor.execute(
                 """INSERT INTO year (id, status, special_name, special_short_name)
-                   VALUES (%s, 'closed', 'Results Special', 'results-special')
+                   VALUES (%s, 'closed', 'Results Special', 'resultsspecial')
                    ON CONFLICT (id) DO UPDATE SET status = 'closed'""",
                 (year,),
             )
@@ -178,7 +178,7 @@ def test_early_results_permission_is_independent_of_other_permissions(client, db
             client.set_cookie("session", session_id)
         headers = {"Authorization": "Bearer token-carol"} if auth == "token" else {}
         can_preview = early and auth != "anonymous"
-        key = "results-special" if special else "2024"
+        key = "resultsspecial" if special else "2024"
         api_path = f"/api/results/{key}-sf81"
         expected_access = "full" if can_preview else status
         summary = client.get(api_path, headers=headers)

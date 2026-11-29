@@ -106,7 +106,7 @@ def test_double_entry_percentage_counts_distinct_regular_participation_years(app
                 """
                 INSERT INTO year (
                     id, status, host_id, special_name, special_short_name
-                ) VALUES (-999, 'closed', 'US', 'Test special', 'test-special')
+                ) VALUES (-999, 'closed', 'US', 'Test special', 'testspecial')
                 """,
             )
             _add_entry(cursor, -999, "US")

@@ -7,6 +7,7 @@ from world_stage.utils import (
     get_points_for_system,
     get_show_id,
     require_api_auth,
+    resolve_year_key,
     resp,
     url_bool,
 )
@@ -78,7 +79,10 @@ def _show_json(row: dict, points: list[int] | None = None) -> dict:
 
 @bp.get("")
 def shows():
-    year = request.args.get("year", type=int)
+    year_key = request.args.get("year")
+    year = resolve_year_key(year_key) if year_key else None
+    if year_key and year is None:
+        return err(ErrorID.NOT_FOUND, f"Year {year_key} not found")
     status = request.args.get("status")
     include_points = request.args.get("points", default="true", type=url_bool)
 

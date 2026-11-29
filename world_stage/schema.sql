@@ -202,7 +202,9 @@ CREATE TABLE IF NOT EXISTS year (
     special_short_name text,
     CONSTRAINT year_special_name_check
     CHECK ((id >= 0 AND special_name IS NULL AND special_short_name IS NULL)
-    OR (id < 0 AND special_name IS NOT NULL AND special_short_name IS NOT NULL))
+    OR (id < 0 AND special_name IS NOT NULL AND special_short_name IS NOT NULL)),
+    CONSTRAINT year_special_short_name_format_check
+    CHECK (special_short_name ~ '^[a-z][a-z0-9]*$')
 );
 
 CREATE TABLE IF NOT EXISTS year_spot_watch (

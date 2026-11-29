@@ -87,7 +87,7 @@ def test_genre_pages_group_current_public_songs_by_display_label(app, client):
                         year,
                         status,
                         f"Genre special {offset}" if year < 0 else None,
-                        f"genre-special-{offset}" if year < 0 else None,
+                        f"genrespecial{offset}" if year < 0 else None,
                     ),
                 )
                 song_id = db.execute(

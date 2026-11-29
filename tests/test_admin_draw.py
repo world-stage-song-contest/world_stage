@@ -362,7 +362,7 @@ def test_special_draw_uses_entry_pots_and_leaves_country_pots(client, db, draw_s
     with db.cursor() as cur:
         cur.execute(
             """INSERT INTO year (id, special_name, special_short_name)
-               VALUES (-2061, 'Pot test', 'pot-test') ON CONFLICT DO NOTHING"""
+               VALUES (-2061, 'Pot test', 'pottest') ON CONFLICT DO NOTHING"""
         )
         cur.execute(
             """INSERT INTO show (year_id, show_type, show_number, status)
@@ -388,13 +388,13 @@ def test_special_draw_uses_entry_pots_and_leaves_country_pots(client, db, draw_s
     @given(pots=st.lists(st.integers(min_value=0, max_value=2), min_size=3, max_size=3))
     def property_test(pots):
         response = client.post(
-            "/admin/manage/special/pot-test/setpots",
+            "/admin/manage/special/pottest/setpots",
             data={f"pot_{song_id}": pot for song_id, pot in zip(song_ids, pots, strict=True)},
         )
         assert response.status_code == 302
 
         payload = client.get(
-            "/admin/manage/special/pot-test/draw", headers={"Accept": "application/json"}
+            "/admin/manage/special/pottest/draw", headers={"Accept": "application/json"}
         ).get_json()
         pot_by_song = {song_id: pot for song_id, pot in zip(song_ids, pots, strict=True)}
         expected = {song_id for song_id, pot in pot_by_song.items() if pot} or set(song_ids)

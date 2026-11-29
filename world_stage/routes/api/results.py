@@ -48,6 +48,7 @@ def _show_json(show, key: str, year_status: str) -> dict:
         "id": show.id,
         "key": key,
         "year": show.year,
+        "special_short_name": show.special_short_name,
         "year_status": year_status,
         "name": show.name,
         "short_name": show.short_name,

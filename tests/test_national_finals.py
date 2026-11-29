@@ -1081,7 +1081,7 @@ def test_histories_keep_published_nf_results_separate_from_main_results(client, 
     db.execute("INSERT INTO genre_set_subgenre VALUES (%s, %s, 1)", (genre_set, subgenre))
     db.execute(
         """INSERT INTO year (id, status, special_name, special_short_name)
-           VALUES (-2040, 'closed', 'NF history', 'nf-history') ON CONFLICT DO NOTHING"""
+           VALUES (-2040, 'closed', 'NF history', 'nfhistory') ON CONFLICT DO NOTHING"""
     )
     main_show = db.execute(
         """INSERT INTO show (year_id, show_type, status, point_system_id, voting_ruleset_version)
@@ -1514,7 +1514,7 @@ def test_show_media_stays_in_its_contest_management(client, db, national_final, 
     ).fetchone()["id"]
     db.execute(
         """INSERT INTO year (id, special_name, special_short_name)
-           VALUES (-2034, 'Media Special', 'nf-media-special') ON CONFLICT DO NOTHING"""
+           VALUES (-2034, 'Media Special', 'nfmediaspecial') ON CONFLICT DO NOTHING"""
     )
     db.commit()
 
@@ -1531,9 +1531,9 @@ def test_show_media_stays_in_its_contest_management(client, db, national_final, 
         db.execute("UPDATE show SET year_id = %s WHERE id IN (%s, %s)",
                    (year, main_show, national_final['show_id']))
         db.commit()
-        year_url = '/admin/manage/special/nf-media-special' if special else '/admin/manage/2025'
+        year_url = '/admin/manage/special/nfmediaspecial' if special else '/admin/manage/2025'
         nf_url = (
-            '/year/special/nf-media-special/nfs/test-es/manage' if special
+            '/year/special/nfmediaspecial/nfs/test-es/manage' if special
             else '/year/2025/nfs/test-es/manage'
         )
         year_data = client.get(year_url, headers={'Accept': 'application/json'}).get_json()
@@ -1542,7 +1542,7 @@ def test_show_media_stays_in_its_contest_management(client, db, national_final, 
         assert [show['id'] for show in nf_data['shows']] == [national_final['show_id']]
         opening = f'https://media.world-stage.org/{name}.mov'
         response = client.post(
-            f"/api/show/{'nf-media-special' if special else year}-test-es-f/metadata",
+            f"/api/show/{'nfmediaspecial' if special else year}-test-es-f/metadata",
             data={'opening': opening, 'intervals': '', 'return_to': 'manage'},
         )
         assert response.status_code == 303

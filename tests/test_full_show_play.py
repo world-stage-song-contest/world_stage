@@ -45,7 +45,7 @@ def test_full_show_is_optional_and_preserves_song_order(client, db, login):
         if special:
             db.execute(
                 """INSERT INTO year (id, status, special_name, special_short_name)
-                   VALUES (-2025, 'closed', 'Test Special', 'test-full-show')
+                   VALUES (-2025, 'closed', 'Test Special', 'testfullshow')
                    ON CONFLICT DO NOTHING"""
             )
         nf_id = None
@@ -68,7 +68,7 @@ def test_full_show_is_optional_and_preserves_song_order(client, db, login):
         )
         db.commit()
         show = f"{nf}-f" if nf else "f"
-        year_key = "special/test-full-show" if special else "2025"
+        year_key = "special/testfullshow" if special else "2025"
         path = f"/year/{year_key}/{show}/play"
         def get(**query):
             response = client.get(

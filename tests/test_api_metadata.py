@@ -124,7 +124,7 @@ def test_missing_metadata_targets_return_not_found(client, alice_headers):
 def test_special_and_national_final_keys_address_the_same_metadata(client, db, alice_headers):
     db.execute(
         """INSERT INTO year (id, status, special_name, special_short_name)
-           VALUES (-2031, 'open', 'Metadata Special', 'metadata-special')
+           VALUES (-2031, 'open', 'Metadata Special', 'metadataspecial')
            ON CONFLICT DO NOTHING"""
     )
     nf_id = db.execute(
@@ -144,7 +144,7 @@ def test_special_and_national_final_keys_address_the_same_metadata(client, db, a
     @given(
         show=st.sampled_from(list(shows)), special=st.booleans(), enabled=st.booleans(),
         slug=st.lists(st.text(alphabet="abcdef", min_size=1, max_size=5),
-                      min_size=1, max_size=3).map("-".join),
+                      min_size=1, max_size=3).map("".join),
         method=st.sampled_from(["GET", "POST", "PUT", "PATCH"]),
     )
     def check(show, special, enabled, slug, method):
@@ -178,7 +178,7 @@ def test_metadata_forms_save_typed_values_and_return_to_management(client, db, l
     show_id = _show(db)
     db.execute(
         """INSERT INTO year (id, special_name, special_short_name)
-           VALUES (-2032, 'Form Special', 'form-special') ON CONFLICT DO NOTHING"""
+           VALUES (-2032, 'Form Special', 'formspecial') ON CONFLICT DO NOTHING"""
     )
     db.commit()
 
@@ -212,7 +212,7 @@ def test_metadata_forms_save_typed_values_and_return_to_management(client, db, l
         expected_show = {
             "opening": f"{MEDIA}/opening.mov" if custom_opening else None, "intervals": urls
         }
-        show_key = f"{'form-special' if special else year}-f"
+        show_key = f"{'formspecial' if special else year}-f"
         for path, form, expected in (
             (f"/api/year/{year}/metadata", year_form,
              {key: True for key, checked in (("opening", opening), ("countdown", countdown))
@@ -229,7 +229,7 @@ def test_metadata_forms_save_typed_values_and_return_to_management(client, db, l
             if return_to:
                 assert response.status_code == 303
                 assert response.location == (
-                    "/admin/manage/special/form-special" if special else "/admin/manage/2025"
+                    "/admin/manage/special/formspecial" if special else "/admin/manage/2025"
                 )
                 page = client.get(response.location, headers={"Accept": "text/html"})
                 assert page.status_code == 200

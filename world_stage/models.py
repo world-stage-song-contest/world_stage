@@ -22,6 +22,8 @@ class Country(Model):
 @dataclass(kw_only=True)
 class Year(Model):
     year: int
+    special_name: str | None = None
+    special_short_name: str | None = None
     status: str
     submissions_open: bool
     host: Country | None

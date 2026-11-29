@@ -52,6 +52,7 @@ FIELDS = {
     "submitter": Field("text", ("entry", "submitter")),
     "year": Field("number", ("entry", "year", "show")),
     "special": Field("boolean", ("entry", "year", "show")),
+    "special_short_name": Field("text", ("entry", "year", "show")),
     "language": Field("text", ("entry",), many=True, sortable=False),
     "genre": Field("text", ("entry",), many=True, sortable=False),
     "lyrics": Field("text", ("entry",), many=True, sortable=False),

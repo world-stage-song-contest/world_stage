@@ -93,7 +93,7 @@ def test_comment_changes_require_the_author_and_preserve_other_comments(client, 
     db.execute("UPDATE account SET role = 'editor' WHERE id = 3")
     db.execute(
         """INSERT INTO year (id, status, special_name, special_short_name)
-           VALUES (-812, 'open', 'Comment test', 'comment-test') ON CONFLICT DO NOTHING"""
+           VALUES (-812, 'open', 'Comment test', 'commenttest') ON CONFLICT DO NOTHING"""
     )
     db.commit()
     songs = {year: _add_song(db, year=year) for year in (2025, -812)}
@@ -133,7 +133,7 @@ def test_comment_changes_require_the_author_and_preserve_other_comments(client, 
         client.delete_cookie("session")
         if actor is not None:
             login(actor)
-        base = "/admin/manage/2025" if year == 2025 else "/admin/manage/special/comment-test"
+        base = "/admin/manage/2025" if year == 2025 else "/admin/manage/special/commenttest"
         if wrong_year:
             base = "/admin/manage/2024"
         try:

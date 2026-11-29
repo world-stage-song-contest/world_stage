@@ -1,9 +1,22 @@
+import re
+
 from ..db import fetchone, get_db
 from .types import Country, ShowData
 from .voting import get_point_system
 
+YEAR_ID_RE = re.compile(r"-?\d{1,18}")
+SHOW_KEY_RE = re.compile(r"(-?\d+|[A-Za-z][A-Za-z0-9]*)-(.+)")
+
 
 def get_show_id(show: str, year: int | None = None) -> ShowData | None:
+    """Find a show by its local key in ``year``, or by its full key without ``year``."""
+    if year is None:
+        match = SHOW_KEY_RE.fullmatch(show)
+        year = resolve_year_key(match[1]) if match else None
+        if year is None:
+            return None
+        show = match[2]
+
     db = get_db()
     cursor = db.cursor()
 
@@ -31,7 +44,7 @@ def get_show_id(show: str, year: int | None = None) -> ShowData | None:
                    WHERE progression.source_show_id = show.id
                ), '[]'::jsonb) AS progressions,
                show.voting_opens, show.voting_closes, show.predictions_close, show.date,
-               show.status,
+               show.status, year.special_short_name,
                show.voting_ruleset_version, show.revote_ruleset_version,
                official_rules.penalizes_non_voters,
                revote_rules.penalizes_non_voters AS revote_penalizes_non_voters
@@ -42,15 +55,10 @@ def get_show_id(show: str, year: int | None = None) -> ShowData | None:
           ON official_rules.version = show.voting_ruleset_version
         JOIN voting_ruleset revote_rules
           ON revote_rules.version = show.revote_ruleset_version
-        WHERE (
-            show.year_id = %s
-            AND COALESCE(national_final.short_name || '-', '') || show.short_name = %s
-        ) OR (
-            %s AND COALESCE(year.special_short_name, year.id::text) || '-'
-                || COALESCE(national_final.short_name || '-', '') || show.short_name = %s
-        )
+        WHERE show.year_id = %s
+          AND COALESCE(national_final.short_name || '-', '') || show.short_name = %s
     """,
-        (year, show, year is None, show),
+        (year, show),
     )
 
     show_row = cursor.fetchone()
@@ -84,6 +92,7 @@ def get_show_id(show: str, year: int | None = None) -> ShowData | None:
         predictions_close=predictions_close,
         date=show_row["date"],
         year=year_id,
+        special_short_name=show_row["special_short_name"],
         status=status,
         voting_ruleset_version=show_row["voting_ruleset_version"],
         revote_ruleset_version=show_row["revote_ruleset_version"],
@@ -163,6 +172,18 @@ def get_closed_years() -> list[int]:
         ORDER BY id
     """)
     return [row["id"] for row in cursor]
+
+
+def resolve_year_key(key: str | int) -> int | None:
+    """Return the ID of the year with this numeric ID or special short name in any case."""
+    key = str(key)
+    if YEAR_ID_RE.fullmatch(key):
+        row = get_db().execute("SELECT id FROM year WHERE id = %s", (int(key),)).fetchone()
+    else:
+        row = get_db().execute(
+            "SELECT id FROM year WHERE LOWER(special_short_name) = LOWER(%s)", (key,)
+        ).fetchone()
+    return row["id"] if row else None
 
 
 def get_years_grouped() -> dict:

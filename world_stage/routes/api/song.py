@@ -21,6 +21,7 @@ from world_stage.utils import (
     parse_seconds,
     require_api_auth,
     resolve_country_code,
+    resolve_year_key,
     resp,
 )
 from world_stage.utils.artists import (
@@ -38,20 +39,6 @@ from world_stage.utils.song_revisions import (
     set_song_status,
     withdraw_song,
 )
-
-
-def _resolve_year_token(token) -> int | None:
-    """Accept an int (regular or negative year ID) or a special short name
-    and return the numeric year ID, or None if not found."""
-    try:
-        return int(token)
-    except (ValueError, TypeError):
-        pass
-    db = get_db()
-    cursor = db.cursor()
-    cursor.execute("SELECT id FROM year WHERE special_short_name = %s", (str(token),))
-    row = cursor.fetchone()
-    return row["id"] if row else None
 
 
 def _resolve_country_token(token: str) -> str | None:
@@ -1200,7 +1187,7 @@ def get_song_by_country(cc: str, year: str):
             url_for("api.song.get_song_by_country", cc=canonical.lower(), year=year), 301
         )
 
-    year_id = _resolve_year_token(year)
+    year_id = resolve_year_key(year)
     if year_id is None:
         return err(ErrorID.NOT_FOUND, f"Year '{year}' not found")
 
@@ -1254,7 +1241,7 @@ def get_song_by_country_entry(cc: str, year: str, entry_number: int):
             301,
         )
 
-    year_id = _resolve_year_token(year)
+    year_id = resolve_year_key(year)
     if year_id is None:
         return err(ErrorID.NOT_FOUND, f"Year '{year}' not found")
 
@@ -1287,15 +1274,14 @@ def create_song(auth: tuple):
         return error
 
     # ── Required fields ──────────────────────────────────────────
-    year = data.get("year")
+    year_key = data.get("year")
     country_code = data.get("country")
-    if not year or not country_code:
+    if year_key in (None, "") or not country_code:
         return err(ErrorID.BAD_REQUEST, "year and country are required")
 
-    try:
-        year = int(year)
-    except (ValueError, TypeError):
-        return err(ErrorID.BAD_REQUEST, "year must be an integer")
+    year = resolve_year_key(year_key)
+    if year is None:
+        return err(ErrorID.NOT_FOUND, f"Year {year_key} not found")
 
     db = get_db()
     cursor = db.cursor()

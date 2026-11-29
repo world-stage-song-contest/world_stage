@@ -657,7 +657,7 @@ def test_creating_country_national_final_keeps_existing_slot_song(
 def test_show_creation_keeps_the_selected_event(client, db, admin_session):
     db.execute(
         """INSERT INTO year (id, special_name, special_short_name)
-           VALUES (-2041, 'Creation test', 'creation-test') ON CONFLICT DO NOTHING"""
+           VALUES (-2041, 'Creation test', 'creationtest') ON CONFLICT DO NOTHING"""
     )
     db.commit()
 
@@ -691,11 +691,11 @@ def test_show_creation_keeps_the_selected_event(client, db, admin_session):
                 },
             )
             if national:
-                base = "/year/special/creation-test" if special else "/year/2025"
+                base = "/year/special/creationtest" if special else "/year/2025"
                 expected = f"{base}/nfs/creation-nf/manage"
             else:
                 expected = (
-                    "/admin/manage/special/creation-test" if special else "/admin/manage/2025"
+                    "/admin/manage/special/creationtest" if special else "/admin/manage/2025"
                 )
             assert created.status_code == 302 and created.location == expected
         finally:

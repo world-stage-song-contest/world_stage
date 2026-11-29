@@ -219,7 +219,7 @@ def test_postcards_belong_to_each_candidate_in_each_nf(client, db, login):
 def test_nf_directory_includes_each_lifecycle_and_year(client, db):
     db.execute(
         """INSERT INTO year (id, special_name, special_short_name)
-           VALUES (-2070, 'Directory special', 'directory-special')"""
+           VALUES (-2070, 'Directory special', 'directoryspecial')"""
     )
     db.commit()
 
@@ -247,7 +247,7 @@ def test_nf_directory_includes_each_lifecycle_and_year(client, db):
         try:
             for path, year in (
                 ("/year/nfs", None), ("/year/2025/nfs", 2025),
-                ("/year/special/directory-special/nfs", -2070),
+                ("/year/special/directoryspecial/nfs", -2070),
             ):
                 response = client.get(path, headers={"Accept": "application/json"})
                 rows = response.get_json()["national_finals"]

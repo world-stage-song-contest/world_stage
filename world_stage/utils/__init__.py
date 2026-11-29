@@ -31,6 +31,7 @@ from .lookups import (
     get_years,
     get_years_grouped,
     resolve_country_code,
+    resolve_year_key,
 )
 from .markdown import (
     footnote_plugin,
@@ -196,6 +197,7 @@ __all__ = (
     "require_permissions",
     "require_user",
     "resolve_country_code",
+    "resolve_year_key",
     "resp",
     "spread_running_order",
     "url_bool",

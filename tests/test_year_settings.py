@@ -7,7 +7,7 @@ def test_year_form_saves_all_settings_together(client, db, login):
     login(1)
     db.execute(
         """INSERT INTO year (id, status, special_name, special_short_name)
-           VALUES (-2033, 'open', 'Settings Special', 'settings-special') ON CONFLICT DO NOTHING"""
+           VALUES (-2033, 'open', 'Settings Special', 'settingsspecial') ON CONFLICT DO NOTHING"""
     )
     original = db.execute("SELECT * FROM year WHERE id = 2025").fetchone()
     db.commit()
@@ -40,7 +40,7 @@ def test_year_form_saves_all_settings_together(client, db, login):
         response = client.post(f"/admin/manage/{year}", data=form)
         assert response.status_code == 302
         assert response.location == (
-            "/admin/manage/special/settings-special" if special else "/admin/manage/2025"
+            "/admin/manage/special/settingsspecial" if special else "/admin/manage/2025"
         )
         row = db.execute(
             """SELECT status, scoreboard_style, submissions_open, metadata, host_id

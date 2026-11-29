@@ -11,7 +11,9 @@ from flask import Response, request
 
 from ...db import get_db
 from ...utils import (
+    get_show_id,
     render_template,
+    resolve_year_key,
 )
 from ...utils.show_metadata import get_show_segments, is_media_url
 from .common import bp
@@ -29,24 +31,6 @@ class BadRecapRequestError(ValueError):
 def _require(condition: bool, msg: str) -> None:
     if not condition:
         raise BadRecapRequestError(msg)
-
-
-def _parse_year(s: str) -> int:
-    _require(
-        len(s) == 4 and s.isdigit(), f"Year '{s}' is invalid. It needs to have exactly four digits."
-    )
-    return int(s)
-
-
-def _parse_show_key(s: str) -> tuple[int, str]:
-    try:
-        year_s, short_name = s.split("-", 1)
-    except ValueError as err:
-        raise BadRecapRequestError(f"Invalid number of dashes in the value '{s}'") from err
-
-    year = _parse_year(year_s)
-    _require(bool(short_name), f"Invalid show name '{short_name}' in show '{s}'")
-    return year, short_name
 
 
 def _lookup_many(
@@ -73,29 +57,17 @@ class Spec:
 
 
 def _parse_show_ids(form_data: list[str], cursor) -> list[int]:
-    keys = [_parse_show_key(s) for s in form_data]
-    params = [(year, short_name, short_name) for year, short_name in keys]
-    return _lookup_many(
-        cursor,
-        """
-        SELECT show.id
-        FROM show
-        LEFT JOIN national_final ON national_final.id = show.national_final_id
-        WHERE show.year_id = %s
-          AND (
-              (show.national_final_id IS NULL AND show.short_name = %s)
-              OR
-              (show.national_final_id IS NOT NULL
-               AND national_final.short_name || '-' || show.short_name = %s)
-          )
-        """,
-        params,
-        not_found_msg=lambda p: f"Show '{p[0]}-{p[1]}' not found",
-    )
+    shows = [get_show_id(key) for key in form_data]
+    for key, show in zip(form_data, shows, strict=True):
+        _require(show is not None, f"Show '{key}' not found")
+    return [show.id for show in shows if show]
 
 
 def _parse_years(form_data: list[str], cursor) -> list[int]:
-    return [_parse_year(s) for s in form_data]
+    years = [resolve_year_key(key) for key in form_data]
+    for key, year in zip(form_data, years, strict=True):
+        _require(year is not None, f"Year '{key}' not found")
+    return [year for year in years if year is not None]
 
 
 def _parse_countries(form_data: list[str], cursor) -> list[str]:
@@ -127,7 +99,8 @@ def _parse_submitter_ids(form_data: list[str], cursor) -> list[int]:
 _SQL_SHOW = """
 WITH song_data AS (
     SELECT DISTINCT ON (song.id, show.id)
-           show.id as show_id, show.year_id AS year, account.username AS submitter,
+           show.id as show_id, show.year_id AS year, year.special_short_name,
+           account.username AS submitter,
            show.year_id || COALESCE(national_final.short_name || '-', '')
                || show.short_name AS show,
            song.id AS song_id, running_order AS ro,
@@ -145,6 +118,7 @@ WITH song_data AS (
     FROM song_show
     JOIN current_song AS song ON song_show.song_id = song.id
     JOIN show ON song_show.show_id = show.id
+    JOIN year ON year.id = show.year_id
     LEFT JOIN national_final ON national_final.id = show.national_final_id
     JOIN country ON song.country_id = country.id
     LEFT JOIN alternative_name ON alternative_name.country_id = country.id
@@ -154,7 +128,7 @@ WITH song_data AS (
     WHERE show.id = ANY(%s) AND (%s OR (show.year_id < 0) = %s)
     ORDER BY song.id, show.id
 )
-SELECT song_id, year, submitter, show, ro, cc, entry_code, country,
+SELECT song_id, year, special_short_name, submitter, show, ro, cc, entry_code, country,
        artist, title, media_link, snippet_start, snippet_end,
        snippet2_start, snippet2_end, language,
        type, image_link, _changed_at
@@ -164,7 +138,8 @@ ORDER BY show_id, ro
 
 _SQL_YEAR = """
 WITH song_data AS (
-    SELECT song.year_id as show_id, song.year_id AS year, account.username AS submitter,
+    SELECT song.year_id as show_id, song.year_id AS year, year.special_short_name,
+           account.username AS submitter,
            song.year_id AS show, song.id AS song_id, UPPER(country.id) AS ro,
            LOWER(country.id) AS cc, song.entry_code,
            COALESCE(alternative_name.name, country.name) AS country,
@@ -182,12 +157,13 @@ WITH song_data AS (
     LEFT JOIN alternative_name ON alternative_name.country_id = country.id
       AND (alternative_name.from_year_id IS NULL OR song.year_id >= alternative_name.from_year_id)
       AND (alternative_name.to_year_id IS NULL OR song.year_id <= alternative_name.to_year_id)
+    JOIN year ON year.id = song.year_id
     LEFT JOIN account ON song.submitter_id = account.id
     WHERE song.year_id = ANY(%s) AND (%s OR (song.year_id < 0) = %s)
       AND song.main_participant
     ORDER BY LOWER(country.id)
 )
-SELECT song_id, year, submitter, show, ro, cc, entry_code, country,
+SELECT song_id, year, special_short_name, submitter, show, ro, cc, entry_code, country,
        artist, title, media_link, snippet_start, snippet_end,
        snippet2_start, snippet2_end, language,
        type, image_link, _changed_at
@@ -197,7 +173,7 @@ ORDER BY country
 
 _SQL_COUNTRY = """
 WITH song_data AS (
-    SELECT song.year_id AS year, account.username AS submitter,
+    SELECT song.year_id AS year, year.special_short_name, account.username AS submitter,
            LOWER(country.id) as show_id, LOWER(country.id) AS show,
            song.id AS song_id, MOD(song.year_id, 100) AS ro,
            LOWER(country.id) AS cc, song.entry_code,
@@ -223,7 +199,7 @@ WITH song_data AS (
       AND song.main_participant
     ORDER BY song.year_id
 )
-SELECT song_id, year, submitter, show, ro, cc, entry_code, country,
+SELECT song_id, year, special_short_name, submitter, show, ro, cc, entry_code, country,
        artist, title, media_link, snippet_start, snippet_end,
        snippet2_start, snippet2_end, language,
        type, image_link, _changed_at
@@ -233,7 +209,8 @@ ORDER BY year
 
 _SQL_SUBMITTER = """
 WITH song_data AS (
-    SELECT account.username as show_id, song.year_id AS year, account.username AS submitter,
+    SELECT account.username as show_id, song.year_id AS year, year.special_short_name,
+           account.username AS submitter,
            account.username AS show,
            song.id AS song_id, MOD(song.year_id, 100) AS ro,
            LOWER(country.id) AS cc, song.entry_code,
@@ -263,7 +240,7 @@ WITH song_data AS (
       )
     ORDER BY song.year_id, country
 )
-SELECT song_id, year, submitter, show, ro, cc, entry_code, country,
+SELECT song_id, year, special_short_name, submitter, show, ro, cc, entry_code, country,
        artist, title, media_link, snippet_start, snippet_end,
        snippet2_start, snippet2_end, language,
        type, image_link, _changed_at
@@ -333,29 +310,8 @@ def get_cytube_playlist(form_data: list[str]) -> str | None:
     if len(form_data) != 1:
         return None
 
-    try:
-        year, short_name = _parse_show_key(form_data[0])
-    except BadRecapRequestError:
-        return None
-
-    cursor = get_db().cursor()
-    cursor.execute(
-        """
-        SELECT show.id
-        FROM show
-        LEFT JOIN national_final ON national_final.id = show.national_final_id
-        WHERE show.year_id = %s
-          AND (
-              (show.national_final_id IS NULL AND show.short_name = %s)
-              OR
-              (show.national_final_id IS NOT NULL
-               AND national_final.short_name || '-' || show.short_name = %s)
-          )
-        """,
-        (year, short_name, short_name),
-    )
-    show = cursor.fetchone()
-    return get_cytube_playlist_for_show(show["id"]) if show else None
+    show = get_show_id(form_data[0])
+    return get_cytube_playlist_for_show(show.id) if show else None
 
 
 def get_cytube_playlist_for_show(show_id: int) -> str | None:

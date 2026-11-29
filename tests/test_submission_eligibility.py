@@ -45,7 +45,7 @@ def _history(db, doubles, singles, voted_shows, total_shows, *, user_id=2):
                 (
                     year,
                     "Eligibility special" if year < 0 else None,
-                    "eligibility-special" if year < 0 else None,
+                    "eligibilityspecial" if year < 0 else None,
                 ),
             )
         for index, year in enumerate(years[:-1]):

@@ -150,7 +150,7 @@ def test_moderator_fields_are_private_to_moderators(client, db, login, alice_hea
     db.execute("UPDATE account SET role = 'editor' WHERE id = 3")
     db.execute(
         """INSERT INTO year (id, status, special_name, special_short_name, submissions_open)
-           VALUES (-823, 'open', 'Mod notes test', 'mod-notes-test', true)
+           VALUES (-823, 'open', 'Mod notes test', 'modnotestest', true)
            ON CONFLICT DO NOTHING"""
     )
     db.commit()
@@ -175,7 +175,7 @@ def test_moderator_fields_are_private_to_moderators(client, db, login, alice_hea
         assert created.status_code == 201
         song = _result(created)
         song_id = song["id"]
-        token = "2025" if year == 2025 else "mod-notes-test"
+        token = "2025" if year == 2025 else "modnotestest"
         can_moderate = actor in {1, 3}
         if actor is not None:
             login(actor)

@@ -119,7 +119,7 @@ def test_special_openings_do_not_use_previous_special_results(db, isolated_examp
                 db.execute(
                     """INSERT INTO year (id, special_name, special_short_name)
                        VALUES (%s, 'Opening Test', %s)""",
-                    (year_id, f"opening-test-{abs(year_id)}"),
+                    (year_id, f"openingtest{abs(year_id)}"),
                 )
             song_id = db.execute(
                 "INSERT INTO song (year_id, country_id) VALUES (%s, 'US') RETURNING id",

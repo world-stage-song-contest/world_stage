@@ -73,7 +73,7 @@ def test_show_voter_visibility_follows_results_publication(client, db, login):
 
     db.execute(
         "INSERT INTO year (id, status, special_name, special_short_name) "
-        "VALUES (-90025, 'open', 'Voter test', 'voter-test')"
+        "VALUES (-90025, 'open', 'Voter test', 'votertest')"
     )
     special_show_id = db.execute(
         "INSERT INTO show (year_id, point_system_id, show_type, status) "
@@ -93,7 +93,7 @@ def test_show_voter_visibility_follows_results_publication(client, db, login):
         client.delete_cookie("session")
         if user_id is not None:
             login(user_id)
-        path = "/year/special/voter-test/f/voters" if special else "/year/2025/f/voters"
+        path = "/year/special/votertest/f/voters" if special else "/year/2025/f/voters"
         response = client.get(path, headers={"Accept": "application/json"})
         expected = 200 if user_id == 1 or status == "full" else 403
         assert response.status_code == expected

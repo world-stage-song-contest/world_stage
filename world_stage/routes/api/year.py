@@ -9,6 +9,7 @@ from world_stage.utils import (
     err,
     get_api_auth,
     require_api_auth,
+    resolve_year_key,
     resp,
     url_bool,
 )
@@ -35,7 +36,8 @@ def index():
     if status is not None:
         cursor.execute(
             """
-SELECT year.id, year.status, year.submissions_open,
+SELECT year.id, year.special_name, year.special_short_name,
+       year.status, year.submissions_open,
        year.host_id, country.name, country.cc3
 FROM year
 LEFT OUTER JOIN country ON year.host_id = country.id
@@ -46,7 +48,8 @@ ORDER BY year.id
         )
     else:
         cursor.execute("""
-SELECT year.id, year.status, year.submissions_open,
+SELECT year.id, year.special_name, year.special_short_name,
+       year.status, year.submissions_open,
        year.host_id, country.name, country.cc3
 FROM year
 LEFT OUTER JOIN country ON year.host_id = country.id
@@ -56,6 +59,8 @@ ORDER BY year.id
     data = [
         Year(
             year=val["id"],
+            special_name=val["special_name"],
+            special_short_name=val["special_short_name"],
             status=val["status"],
             submissions_open=val["submissions_open"],
             host=Country(id=val["host_id"], cc3=val["cc3"], name=val["name"])
@@ -67,14 +72,17 @@ ORDER BY year.id
     return resp(data)
 
 
-@bp.get("/<int:id>")
-def year(id: int):
-    db = get_db()
-    cursor = db.cursor()
+@bp.get("/<key>")
+def year(key: str):
+    id = resolve_year_key(key)
+    if id is None:
+        return err(ErrorID.NOT_FOUND, f"Year {key} not found")
 
+    cursor = get_db().cursor()
     cursor.execute(
         """
-SELECT year.id, year.status, year.submissions_open,
+SELECT year.id, year.special_name, year.special_short_name,
+       year.status, year.submissions_open,
        year.host_id, country.name, country.cc3,
        COUNT(song.is_placeholder) FILTER(WHERE song.is_placeholder = false) AS entries,
        COUNT(song.is_placeholder) FILTER(WHERE song.is_placeholder = true) AS placeholders
@@ -89,11 +97,10 @@ ORDER BY year.id
     )
 
     val = cursor.fetchone()
-    if not val:
-        return err(ErrorID.NOT_FOUND, f"Year {id} not found")
-
     data = Year(
         year=val["id"],
+        special_name=val["special_name"],
+        special_short_name=val["special_short_name"],
         status=val["status"],
         submissions_open=val["submissions_open"],
         entry_count=val["entries"],
@@ -105,24 +112,17 @@ ORDER BY year.id
     return resp(data)
 
 
-@bp.get("/<int:id>/songs")
-def songs(id: int):
-    db = get_db()
-    cursor = db.cursor()
-    return resp(_song_list_rows_to_json(_fetch_year_song_list(cursor, id)))
-
-
-def _year_id(key: str) -> int | None:
-    row = get_db().execute(
-        "SELECT id FROM year WHERE id::text = %s OR special_short_name = %s",
-        (key, key),
-    ).fetchone()
-    return row["id"] if row else None
+@bp.get("/<key>/songs")
+def songs(key: str):
+    id = resolve_year_key(key)
+    if id is None:
+        return err(ErrorID.NOT_FOUND, f"Year {key} not found")
+    return resp(_song_list_rows_to_json(_fetch_year_song_list(get_db().cursor(), id)))
 
 
 @bp.get("/<key>/metadata")
 def year_metadata(key: str):
-    return metadata_response("year", _year_id(key))
+    return metadata_response("year", resolve_year_key(key))
 
 
 @bp.route("/<key>/metadata", methods=["POST", "PATCH", "PUT"])
@@ -130,11 +130,14 @@ def year_metadata(key: str):
 def set_year_metadata(key: str, auth):
     if not auth[2].can_view_restricted:
         return err(ErrorID.FORBIDDEN, "Admin access required")
-    return metadata_response("year", _year_id(key), write=True)
+    return metadata_response("year", resolve_year_key(key), write=True)
 
 
-@bp.get("/<int(signed=True):year>/submission-countries")
-def submission_countries(year: int):
+@bp.get("/<key>/submission-countries")
+def submission_countries(key: str):
+    year = resolve_year_key(key)
+    if year is None:
+        return err(ErrorID.NOT_FOUND, f"Year {key} not found")
     auth = get_api_auth()
     user_id = auth[0] if auth else None
     permissions = auth[2] if auth else UserPermissions()

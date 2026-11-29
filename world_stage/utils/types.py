@@ -17,6 +17,7 @@ class ShowData:
     predictions_close: datetime.datetime | None
     date: datetime.datetime | None
     year: int
+    special_short_name: str | None
     status: str
     voting_ruleset_version: str
     revote_ruleset_version: str

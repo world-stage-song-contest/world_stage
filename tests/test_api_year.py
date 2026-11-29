@@ -65,3 +65,43 @@ def test_year_index_matches_the_requested_status_filter(client, db):
         )
 
     property_test()
+
+
+def test_year_keys_address_the_same_year(client, db):
+    db.execute(
+        """INSERT INTO year (id, status, special_name, special_short_name)
+           VALUES (-2047, 'closed', 'Key Special', 'keyspecial')
+           ON CONFLICT DO NOTHING"""
+    )
+    for year_id in (2025, -2047):
+        db.execute(
+            """INSERT INTO show (year_id, show_type) SELECT %(year)s, 'f'
+               WHERE NOT EXISTS (
+                   SELECT 1 FROM show WHERE year_id = %(year)s AND short_name = 'f'
+               )""",
+            {"year": year_id},
+        )
+    db.commit()
+
+    @settings(max_examples=20, deadline=None)
+    @given(
+        year=st.sampled_from([(2025, None), (-2047, "keyspecial")]),
+        upper=st.lists(st.booleans(), min_size=10, max_size=10),
+    )
+    def check(year, upper):
+        year_id, short_name = year
+        keys = [str(year_id)]
+        if short_name:
+            keys.append("".join(c.upper() if u else c for c, u in zip(short_name, upper)))
+        for path in (
+            "/api/year/{}", "/api/year/{}/songs", "/api/year/{}/metadata",
+            "/api/show?year={}", "/api/show/{}-f/metadata",
+            "/api/recap?type=year&specials=true&show={}",
+        ):
+            responses = [client.get(path.format(key)) for key in keys]
+            assert all(response.status_code == 200 for response in responses)
+            assert len({str(response.get_json()["result"]) for response in responses}) == 1
+        result = client.get(f"/api/year/{keys[-1]}").get_json()["result"]
+        assert (result["year"], result["special_short_name"]) == year
+
+    check()

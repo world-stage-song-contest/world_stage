@@ -43,7 +43,7 @@ def recap():
         recap_type, selections, specials=specials, include_change_metadata=True
     )
     if data is None:
-        return err(ErrorID.BAD_REQUEST, "One or more recap selections are invalid")
+        return err(ErrorID.NOT_FOUND, "One or more recap selections were not found")
 
     changed_at = max((row.pop("_changed_at") for row in data if row["_changed_at"]), default=None)
     result = drop_none(data)

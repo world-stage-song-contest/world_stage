@@ -68,7 +68,7 @@ def catalog(db):
     db.execute(
         """INSERT INTO year (id, status, special_name, special_short_name)
            VALUES (%s, 'closed', 'World Stage Special', %s)""",
-        (special, f"ws250-test-{abs(special)}"),
+        (special, f"wstest{abs(special)}"),
     )
     original_status = db.execute("SELECT status FROM year WHERE id = 2024").fetchone()["status"]
     db.execute("UPDATE year SET status = 'closed' WHERE id = 2024")
